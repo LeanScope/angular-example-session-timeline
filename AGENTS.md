@@ -30,7 +30,9 @@ you're on.
 3. **Configure the app.** Ask the user to copy `.env.example` to `.env` and fill in the choreo's
    `_guid` (`LEANSCOPE_CHOREO_SCENARIO_GUID`) and the repository id (`LEANSCOPE_REPOSITORY_ID`;
    give them both values) and the login values themselves (see "Secrets"). Don't hardcode the guid in `src/environments/environment.ts`: it
-   depends on the user's repository.
+   depends on the user's repository. Both are for local development: a deployed app leaves them
+   empty and runs the app resource LeanScope opens it for, or the one picked at `/apps` (see
+   "Launch from LeanScope classic").
 4. **Test-run it.** Run the choreo once with the `run-a-choreo` skill, so you and the user know
    what it asks and in which order before building screens.
 5. **Plan the MVP.** Read the Scenario, its ScenarioSteps, Personas and UserStories through
@@ -73,6 +75,16 @@ you're on.
   repository then spends the agent server's keys; tell the user so before they deploy.
 - Don't add a `.mcp.json` at the repository root: the plugin brings the servers, and a root file
   would register them twice in VS Code and Copilot.
+
+## Launch from LeanScope classic
+
+An app is installed in a repository as an **app resource** ("Custom Agentic Session App": `name`
+= `APP_NAME`, entry choreo, session arguments). LeanScope classic starts its session and opens
+`<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`; opened directly, the app lists the app
+resources at `/apps` after login. `LeanScopeLaunch` (`src/app/leanscope/`) knows which way the app
+was opened and which repository and choreo follow from it; read the repository through
+`RepositoryResourcesService` and start sessions through `LeanScopeSessionService`, so both ways
+keep working. Contract: `docs/apps-contract.md`; hosting: `docs/hosting-apps.md`.
 
 ## Angular conventions
 

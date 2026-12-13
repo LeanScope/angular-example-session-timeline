@@ -1,11 +1,19 @@
 import { Injectable, inject } from '@angular/core';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
+import { LeanScopeLaunch } from './leanscope-launch.service';
 
 /**
- * Reads the configured repository (LEANSCOPE_REPOSITORY_ID) as the signed-in user, without a
- * session. Every call carries the login JWT as Bearer and `?repositoryId=<id>`, because a login
- * names no repository (see the agent server's tasks/todo-login-jwt-repository-reads.md):
+ * Reads the app's repository (`LeanScopeLaunch.repositoryId`: the launched session's, the picked
+ * app's, else LEANSCOPE_REPOSITORY_ID), with whichever credential reaches it:
+ *
+ * - **Signed in**: the login JWT as Bearer and `?repositoryId=<id>`, because a login names no
+ *   repository (see the agent server's tasks/todo-login-jwt-repository-reads.md).
+ * - **Opened by LeanScope without a login**: the session token. The same reads go to the
+ *   launched session's own routes (`…/sessions/<token>/queries`, `…/resources/…`); the server
+ *   fixes the repository to the session's, so none is named.
+ *
+ * The reads:
  *
  *   query(document, variables)  → POST /api/v1/queries               (Bearer)
  *                                 The caller's own read query, run against that
@@ -36,10 +44,20 @@ export class RepositoryResourcesService {
   private readonly config = inject(LEANSCOPE_CONFIG);
   private readonly fetch = inject(LEANSCOPE_FETCH);
   private readonly auth = inject(LeanScopeAuthService);
+  private readonly launch = inject(LeanScopeLaunch);
 
-  /** True when a user is signed in and a repository is configured, so the reads can be tried. */
+  /** True when a credential reaches a repository, so the reads can be tried. */
   get available(): boolean {
-    return this.auth.signedIn() && !!this.config.repositoryId?.trim() && !!this.config.agentServerUrl.trim();
+    if (!this.config.agentServerUrl.trim()) return false;
+    switch (this.launch.mode()) {
+      case 'login':
+        // Opened by LeanScope, the session's config names the repository a moment later.
+        return !!this.launch.repositoryId() || !!this.launch.sessionToken();
+      case 'session':
+        return true;
+      default:
+        return false;
+    }
   }
 
   async query<T = unknown>(document: string, variables: Record<string, unknown> = {}): Promise<T> {
@@ -67,17 +85,31 @@ export class RepositoryResourcesService {
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<Response> {
-    const base = this.config.agentServerUrl.replace(/\/+$/, '');
-    const bearer = await this.auth.bearer();
-    const repository = encodeURIComponent(this.config.repositoryId.trim());
-    const res = await this.fetch(`${base}/api/v1/${path}?repositoryId=${repository}`, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${bearer}` },
-    });
+    await this.launch.ready();
+    const res =
+      this.launch.mode() === 'login' ? await this.withLogin(path, init) : await this.withSession(path, init);
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
       throw new Error(`The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
     }
     return res;
+  }
+
+  private async withLogin(path: string, init: RequestInit): Promise<Response> {
+    const base = this.config.agentServerUrl.replace(/\/+$/, '');
+    const bearer = await this.auth.bearer();
+    const repositoryId = this.launch.repositoryId();
+    if (!repositoryId) throw new Error('No repository is connected (LEANSCOPE_REPOSITORY_ID).');
+    return this.fetch(`${base}/api/v1/${path}?repositoryId=${encodeURIComponent(repositoryId)}`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${bearer}` },
+    });
+  }
+
+  /** The launched session's routes: its token authorizes them, and they read its repository. */
+  private async withSession(path: string, init: RequestInit): Promise<Response> {
+    const controllerUrl = this.launch.controllerUrl();
+    if (!controllerUrl) throw new Error('Sign in to LeanScope to read the repository.');
+    return this.fetch(`${controllerUrl}/${path}`, init);
   }
 }

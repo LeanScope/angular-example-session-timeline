@@ -18,6 +18,7 @@ import { Router } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-system';
 import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.config';
 import { RepositoryResourcesService } from '../../leanscope/repository-resources.service';
+import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { SupportWidget } from '../../leanscope/ui/support-widget';
 import { APP_ENV, missingAppEnv } from '../app-env';
 import { AnalysisService, MAX_QUESTION } from '../analysis/state/analysis.service';
@@ -127,10 +128,17 @@ export class DiscussionPage implements OnInit {
   /** `?demo` or `?demo=<name>` (see DEMO_FILES) */
   readonly demo = input<string | undefined>();
   /**
-   * `?sessionToken=<token>`: LeanScope (agent server plugin `run-choreo`, with the theme's
-   * `uiBaseUrl` pointing here) already created the discussion session; follow that one.
+   * `?sessionToken=<token>`: LeanScope (classic's app tiles, or the agent server plugin
+   * `run-choreo`, with the theme's `uiBaseUrl` pointing here) already created the discussion
+   * session; follow that one. `LeanScopeLaunch` takes it out of the address bar before the page
+   * opens, so it is read from there (see `launchToken`).
    */
   readonly sessionToken = input<string | undefined>();
+  /**
+   * `/<repositoryId>/<appGuid>`: the app resource (Custom Agentic Session App) to run. Without a
+   * session from LeanScope, the page starts that app's session itself.
+   */
+  readonly appGuid = input<string | undefined>();
   /**
    * `?recording=<scenario guid>`: a recorded discussion of the connected repository (a
    * `Conversation` scenario), read from its steps. No `.vtt` is involved.
@@ -142,6 +150,11 @@ export class DiscussionPage implements OnInit {
 
   private readonly router = inject(Router);
   private readonly config = inject(LEANSCOPE_CONFIG);
+  private readonly launch = inject(LeanScopeLaunch);
+  /** The session LeanScope opened the app for, if it did. */
+  private readonly launchToken = computed(
+    () => this.launch.sessionToken() ?? (this.sessionToken()?.trim() || undefined),
+  );
   private readonly env = inject(APP_ENV);
   protected readonly store = inject(StudyStore);
   protected readonly ingest = inject(IngestService);
@@ -178,7 +191,7 @@ export class DiscussionPage implements OnInit {
     demoNameOf({
       asked: this.demo(),
       built: this.env.demo,
-      sessionToken: this.sessionToken(),
+      sessionToken: this.launchToken(),
       recording: this.recordingRef(),
     }),
   );
@@ -197,10 +210,12 @@ export class DiscussionPage implements OnInit {
   protected readonly withGuide = computed(() => this.currentView() !== 'study');
   private readonly analysisView = viewChild(AnalysisView);
   /** Follows a session LeanScope started; the app's own configuration is not needed for it. */
-  protected readonly attached = computed(() => !this.isDemo() && !!this.sessionToken()?.trim());
+  protected readonly attached = computed(() => !this.isDemo() && !!this.launchToken());
+  /** An app resource was picked: its session brings repository and choreo along. */
+  private readonly appPicked = computed(() => !this.isDemo() && !!this.appGuid()?.trim());
   /** What a discussion of its own needs. The study (APP_* values) is optional. */
   protected readonly missing = computed(() =>
-    this.recorded() || this.attached() ? [] : missingConfig(this.config),
+    this.recorded() || this.attached() || this.appPicked() ? [] : missingConfig(this.config),
   );
   /**
    * The ingest choreo (APP_INGEST_CHOREO_GUID, APP_STUDY_QUERY_GUID) reads documents into the
@@ -381,10 +396,13 @@ export class DiscussionPage implements OnInit {
       });
     } else {
       void this.store.refresh();
-      const token = this.sessionToken()?.trim();
+      const token = this.launchToken();
       if (token) {
         this.ui.resetPosition();
         void this.discussion.attach(token);
+      } else if (this.appPicked()) {
+        this.ui.resetPosition();
+        void this.discussion.launchApp();
       }
     }
   }

@@ -1,0 +1,222 @@
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { DsButton } from '../../design-system';
+import { BrandService } from '../../design-system/brand.service';
+import type { AppSummary } from '../../leanscope/agent-server.types';
+import { AppsError, LeanScopeAppsService } from '../../leanscope/leanscope-apps.service';
+import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
+import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
+import { APP_ENV, appNameOf } from '../app-env';
+
+/** The app resources of one repository. */
+interface RepositoryGroup {
+  repositoryId: number;
+  name: string;
+  apps: AppSummary[];
+}
+
+/**
+ * The start page of a deployed app opened directly, after login: one tile per app resource
+ * (Custom Agentic Session App) with this app's name, in every repository the user reaches.
+ * A tile opens `/<repositoryId>/<appGuid>`, which starts that app's session.
+ *
+ * LeanScope classic shows the same tiles on its home screen and opens the app itself.
+ */
+@Component({
+  selector: 'app-launch-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DsButton],
+  template: `
+    <header>
+      @if (brand().wordmark; as wordmark) {
+        <img class="logo" [src]="wordmark" [alt]="brand().name" />
+      } @else {
+        <img class="logo" [src]="brand().logo" [alt]="brand().name" />
+      }
+      <span class="account">
+        {{ auth.email() }}
+        <button ds-button variant="ghost" type="button" (click)="signOut()">Abmelden</button>
+      </span>
+    </header>
+
+    <h1>Was möchten Sie öffnen?</h1>
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    } @else if (groups() === null) {
+      <p class="hint" aria-live="polite">Ihre Repositories werden gelesen …</p>
+    } @else if (groups()!.length === 0) {
+      <p class="hint">
+        In keinem Ihrer Repositories ist eine App „{{ appName }}“ eingerichtet. Legen Sie in LeanScope
+        eine Ressource vom Typ „Custom Agentic Session App“ mit dem Namen „{{ appName }}“ an.
+      </p>
+    } @else {
+      @for (group of groups(); track group.repositoryId) {
+        <section [attr.aria-label]="group.name">
+          @if (groups()!.length > 1) {
+            <h2>{{ group.name }}</h2>
+          }
+          <ul>
+            @for (app of group.apps; track app._guid) {
+              <li>
+                <button type="button" class="tile" (click)="open(app)">
+                  @if (app.imageUrl) {
+                    <img [src]="app.imageUrl" alt="" />
+                  }
+                  <span class="title">{{ app.title }}</span>
+                  @if (app.description) {
+                    <span class="description">{{ app.description }}</span>
+                  }
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    }
+  `,
+  styles: `
+    :host {
+      display: grid;
+      align-content: start;
+      gap: var(--space-4);
+      max-width: 64rem;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: var(--space-6) var(--space-4);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+    .logo {
+      width: auto;
+      height: 2rem;
+    }
+    .account {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+    }
+    h1 {
+      margin: var(--space-4) 0 0;
+      font-size: var(--text-lg);
+    }
+    h2 {
+      margin: var(--space-2) 0;
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+    ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .tile {
+      display: grid;
+      align-content: start;
+      gap: var(--space-2);
+      width: 100%;
+      height: 100%;
+      padding: var(--space-4);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      color: var(--color-text);
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+      box-shadow: var(--elevation-1);
+    }
+    .tile:hover,
+    .tile:focus-visible {
+      box-shadow: var(--elevation-2);
+    }
+    .tile img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+    }
+    .title {
+      font-weight: 600;
+    }
+    .description {
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+    }
+    .hint {
+      margin: 0;
+      color: var(--color-muted);
+    }
+    .error {
+      margin: 0;
+      color: var(--color-danger);
+    }
+  `,
+})
+export class LaunchPage implements OnInit {
+  protected readonly auth = inject(LeanScopeAuthService);
+  protected readonly brand = inject(BrandService).brand;
+  private readonly apps = inject(LeanScopeAppsService);
+  private readonly launch = inject(LeanScopeLaunch);
+  private readonly router = inject(Router);
+  protected readonly appName = appNameOf(inject(APP_ENV));
+
+  private readonly list = signal<AppSummary[] | null>(null);
+  protected readonly error = signal<string | null>(null);
+  /** The tiles by repository; `null` while they are read. */
+  protected readonly groups = computed<RepositoryGroup[] | null>(() => {
+    const apps = this.list();
+    if (apps === null) return null;
+    const groups = new Map<number, RepositoryGroup>();
+    for (const app of apps) {
+      const group = groups.get(app.repositoryId) ?? {
+        repositoryId: app.repositoryId,
+        name: app.repositoryName?.trim() || `Repository ${app.repositoryId}`,
+        apps: [],
+      };
+      group.apps.push(app);
+      groups.set(app.repositoryId, group);
+    }
+    return [...groups.values()];
+  });
+
+  ngOnInit(): void {
+    // A session LeanScope opened earlier in this tab is not the one picked here.
+    this.launch.forget();
+    void this.load();
+  }
+
+  protected open(app: AppSummary): void {
+    void this.router.navigate(['/', `${app.repositoryId}`, app._guid]);
+  }
+
+  protected signOut(): void {
+    this.auth.signOut();
+    void this.router.navigate(['/login']);
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const apps = await this.apps.list(this.appName);
+      // With exactly one app there is nothing to pick.
+      if (apps.length === 1) return this.open(apps[0]);
+      this.list.set(apps);
+    } catch (err) {
+      this.error.set(
+        err instanceof AppsError && err.status === 404
+          ? 'Dieser Agent-Server kennt noch keine Apps (GET /api/v1/apps fehlt).'
+          : `Die Apps konnten nicht gelesen werden. ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+}

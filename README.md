@@ -105,6 +105,34 @@ handle (`inventory`, `tool_activity`, `tts_audio`, …). The full API is in the
 
 ## Open the app from LeanScope Classic
 
+### As a Custom Agentic Session App
+
+LeanScope classic installs an app as an **app resource** in a repository (name, entry choreo,
+session arguments such as a fixed `sessionScenarioGuid`) and shows one tile per app resource. A
+click starts the session on the agent server and opens
+`<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`. The contract for classic is in
+[docs/apps-contract.md](docs/apps-contract.md), and hosting under one customer domain is in
+[docs/hosting-apps.md](docs/hosting-apps.md).
+
+What the app does with it (`src/app/leanscope/leanscope-launch.service.ts`):
+
+- It takes `?sessionToken=` out of the address bar before the first navigation. The token stays in
+  this tab's sessionStorage, so a reload still works.
+- It reads `GET …/config` of that session for its repository, choreo and app resource.
+- Without a login, it reads the repository through the session's own routes (`…/queries`,
+  `…/resources/…`) and starts side sessions (player, analysis) as siblings (`…/sessions`). With a
+  login, it uses the login as before.
+
+Opened directly, a deployed app (built without `LEANSCOPE_CHOREO_SCENARIO_GUID` and
+`LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists the app resources named `APP_NAME`
+in every repository the user reaches, and `/<repositoryId>/<_guid>` launches one
+(`POST /api/v1/apps/<_guid>/launch`).
+
+These routes are new in the agent server (its task `tasks/todo-custom-agentic-session-apps.md`).
+Until they are deployed, `/apps` says so, and the `run-choreo` way below still works.
+
+### Through the `run-choreo` plugin
+
 The agent server's `run-choreo` plugin can open this app instead of its own UI:
 
 1. In LeanScope, set the theme's `uiBaseUrl` parameter to `http://localhost:4200/`.
@@ -231,9 +259,11 @@ Someone who is not a member of the repository gets no session.
 What is compiled into the JavaScript the browser loads (repository id, choreo guids, the login's
 URL and anon key) is public by nature, so the app can be deployed as a static site.
 
-- **Netlify:** `netlify.toml` has the build, the routing and the exemptions for Netlify's secrets
-  scan. Set the names from the first part of `.env.example` as environment variables of the site.
-  Never set a token or an LLM key there.
+- **Netlify:** `netlify.toml` has the build and the exemptions for Netlify's secrets scan. The
+  build lays the app out under `/<APP_NAME>/` (`dist/site`, with its `_redirects`), so several
+  apps can share one customer domain (docs/hosting-apps.md). Only LeanScope may frame the app
+  (`frame-ancestors`). Set the names from the first part of `.env.example` as environment
+  variables of the site. Never set a token or an LLM key there.
 - Every signed-in member of the repository spends the agent server's keys, not their own.
 - A URL with `?sessionToken=…` opens without a login: that token alone authorizes its session.
 

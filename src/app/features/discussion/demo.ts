@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import type { CanActivateFn } from '@angular/router';
 import { authGuard } from '../../leanscope/auth.guard';
+import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { APP_ENV } from '../app-env';
 
 /** `?demo=<name>` → a self-contained WebVTT in `public/demo/`. A bare `?demo` is the first. */
@@ -43,7 +44,7 @@ export const demoOrAuthGuard: CanActivateFn = (route, state) => {
   const demo = demoNameOf({
     asked: params.get('demo') ?? undefined,
     built: inject(APP_ENV).demo,
-    sessionToken: params.get('sessionToken') ?? undefined,
+    sessionToken: params.get('sessionToken') ?? inject(LeanScopeLaunch).sessionToken() ?? undefined,
     recording: params.get('recording') ?? undefined,
   });
   if (demo !== undefined && demo in DEMO_FILES) return true;

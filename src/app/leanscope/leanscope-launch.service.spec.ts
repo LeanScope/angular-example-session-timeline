@@ -1,0 +1,155 @@
+import { TestBed } from '@angular/core/testing';
+import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, type LeanScopeConfig } from './leanscope.config';
+import { LeanScopeAuthService } from './leanscope-auth.service';
+import { LeanScopeLaunch } from './leanscope-launch.service';
+import { RepositoryResourcesService } from './repository-resources.service';
+import { LeanScopeAppsService } from './leanscope-apps.service';
+
+const SERVER = 'https://agents.example';
+const LAUNCHED = `${SERVER}/api/v1/sessions/launched`;
+
+const config: LeanScopeConfig = {
+  agentServerUrl: SERVER,
+  choreoScenarioGuid: 'dev-choreo',
+  repositoryId: '42',
+  supabaseUrl: 'https://login.example',
+  supabaseAnonKey: 'anon',
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function setup(jwt: string | null = null) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url === `${LAUNCHED}/config`) {
+      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
+    }
+    if (url.endsWith('/queries') || url.includes('/queries?')) return json({ data: { ok: true } });
+    if (url.startsWith(`${SERVER}/api/v1/apps?`)) {
+      return json({
+        apps: [
+          { _guid: 'b', name: 'group-discussion', title: 'Zweite', repositoryId: 7, repositoryName: 'Stadtwerke' },
+          { _guid: 'a', name: 'group-discussion', title: 'Erste', repositoryId: 7, repositoryName: 'Stadtwerke' },
+          { _guid: 'c', name: 'group-discussion', title: 'Andere', repositoryId: 3, repositoryName: 'Agentur' },
+        ],
+      });
+    }
+    return new Response('not found', { status: 404 });
+  });
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: LEANSCOPE_CONFIG, useValue: config },
+      { provide: LEANSCOPE_FETCH, useValue: fetchFn },
+      {
+        provide: LeanScopeAuthService,
+        useValue: { signedIn: () => jwt !== null, bearer: async () => jwt ?? '' },
+      },
+    ],
+  });
+  return { calls, launch: TestBed.inject(LeanScopeLaunch) };
+}
+
+const history = () => ({ state: { kept: true }, replaceState: vi.fn() });
+
+describe('LeanScopeLaunch', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('takes the session token out of the address bar and reads the session config', async () => {
+    const { launch } = setup();
+    const h = history();
+    await launch.capture({ href: 'https://apps.example/group-discussion/7/app-1?sessionToken=launched&view=analysis#x' }, h);
+
+    expect(h.replaceState).toHaveBeenCalledWith({ kept: true }, '', '/group-discussion/7/app-1?view=analysis#x');
+    expect(launch.sessionToken()).toBe('launched');
+    expect(launch.mode()).toBe('session');
+    expect(launch.repositoryId()).toBe('7');
+    expect(launch.choreoScenarioGuid()).toBe('entry-1');
+    expect(launch.app()).toEqual({ _guid: 'app-1', name: 'group-discussion' });
+  });
+
+  it('keeps the token for a reload of the same page only', async () => {
+    setup();
+    await TestBed.inject(LeanScopeLaunch).capture({ href: 'https://apps.example/g/7/a?sessionToken=launched' }, history());
+
+    TestBed.resetTestingModule();
+    const reload = setup().launch;
+    await reload.capture({ href: 'https://apps.example/g/7/a' }, history());
+    expect(reload.sessionToken()).toBe('launched');
+
+    TestBed.resetTestingModule();
+    const unprefixed = setup().launch;
+    await unprefixed.capture({ href: 'https://localhost/7/a' }, history());
+    expect(unprefixed.sessionToken()).toBe('launched');
+
+    TestBed.resetTestingModule();
+    const other = setup().launch;
+    await other.capture({ href: 'https://apps.example/g/apps' }, history());
+    expect(other.sessionToken()).toBeNull();
+  });
+
+  it('falls back to the build-time repository and choreo', async () => {
+    const { launch, calls } = setup('jwt');
+    await launch.capture({ href: 'https://apps.example/' }, history());
+    expect(calls).toEqual([]);
+    expect(launch.mode()).toBe('login');
+    expect(launch.repositoryId()).toBe('42');
+    expect(launch.choreoScenarioGuid()).toBe('dev-choreo');
+
+    launch.select('7', 'app-1');
+    expect(launch.repositoryId()).toBe('7');
+    launch.deselect();
+    expect(launch.repositoryId()).toBe('42');
+    expect(launch.app()).toBeNull();
+  });
+});
+
+describe('RepositoryResourcesService', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('reads through the launched session without a login', async () => {
+    const { launch, calls } = setup();
+    await launch.capture({ href: 'https://apps.example/g/7/a?sessionToken=launched' }, history());
+    const resources = TestBed.inject(RepositoryResourcesService);
+
+    expect(resources.available).toBe(true);
+    expect(await resources.query('query { x }')).toEqual({ ok: true });
+    const read = calls.at(-1)!;
+    expect(read.url).toBe(`${LAUNCHED}/queries`);
+    expect(read.init?.headers).not.toHaveProperty('Authorization');
+  });
+
+  it('reads with the login in the picked repository', async () => {
+    const { launch, calls } = setup('jwt');
+    launch.select('7', 'app-1');
+    const resources = TestBed.inject(RepositoryResourcesService);
+
+    await resources.query('query { x }');
+    const read = calls.at(-1)!;
+    expect(read.url).toBe(`${SERVER}/api/v1/queries?repositoryId=7`);
+    expect((read.init?.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt');
+  });
+
+  it('is not available without login or session', () => {
+    setup();
+    expect(TestBed.inject(RepositoryResourcesService).available).toBe(false);
+  });
+});
+
+describe('LeanScopeAppsService', () => {
+  it('lists the app resources of one name, by repository and title', async () => {
+    const { calls } = setup('jwt');
+    const apps = await TestBed.inject(LeanScopeAppsService).list('group-discussion');
+
+    expect(calls[0].url).toBe(`${SERVER}/api/v1/apps?name=group-discussion`);
+    expect((calls[0].init?.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt');
+    expect(apps.map((a) => a._guid)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('refuses a repository id that is no number', async () => {
+    setup('jwt');
+    await expect(TestBed.inject(LeanScopeAppsService).launch('app-1', 'abc')).rejects.toThrow('repository id');
+  });
+});

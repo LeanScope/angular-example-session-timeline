@@ -32,6 +32,70 @@ export interface SessionResponse {
   markdown: string;
 }
 
+// --- Apps (Custom Agentic Session Apps) -------------------------------------------------------
+//
+// An app resource in a repository names an app (`name`, e.g. `group-discussion`), its entry choreo
+// and the arguments of its session. LeanScope classic shows one tile per app resource; a deployed
+// app lists the ones with its own name. Contract: docs/apps-contract.md.
+
+/** One entry of `GET /api/v1/apps`: what a tile shows. The session's parameters stay on the server. */
+export interface AppSummary {
+  /** The app resource's own `_guid`. */
+  _guid: string;
+  /** The app it opens, e.g. `group-discussion`: the first path segment of its URL. */
+  name: string;
+  title: string;
+  description?: string | null;
+  imageUrl?: string | null;
+  /** How LeanScope classic opens it. The app itself ignores it. */
+  openIn?: 'tab' | 'embedded';
+  repositoryId: number;
+  repositoryName?: string | null;
+}
+
+/** Response of `GET /api/v1/apps`. */
+export interface AppsResponse {
+  apps: AppSummary[];
+}
+
+/** Body of `POST /api/v1/apps/<_guid>/launch`. */
+export interface AppLaunchRequest {
+  repositoryId: number;
+  /** Only these may differ from what the app resource holds. */
+  overrides?: {
+    sessionScenarioGuid?: string;
+    initialInput?: Record<string, unknown>;
+  };
+}
+
+/** Response of `POST /api/v1/apps/<_guid>/launch`. */
+export interface AppLaunchResponse {
+  sessionToken: string;
+  controllerUrl: string;
+  /** Where LeanScope classic opens the app (a launch page of the agent server). */
+  url: string;
+  openIn?: 'tab' | 'embedded';
+  /** True when the app resource names a session that was already running. */
+  joined?: boolean;
+}
+
+/** Response of `POST …/sessions/<token>/sessions`: a sibling session of an app-launched one. */
+export interface SiblingSessionResponse {
+  sessionToken: string;
+  controllerUrl: string;
+  sessionScenarioGuid?: string;
+}
+
+/** `GET …/config`: what a session was started with. Only the fields this app reads. */
+export interface SessionConfig {
+  choreoScenarioGuid?: string;
+  choreoRepositoryId?: number | string;
+  sessionScenarioGuid?: string;
+  sessionRepositoryId?: number | string;
+  /** Present when the session was launched from an app resource. */
+  app?: { _guid: string; name: string } | null;
+}
+
 /** One step of a running session, as `GET …/history` and the `step` frame carry it. */
 export interface Step {
   action: 'CREATE' | 'UPDATE' | 'DELETE' | string;

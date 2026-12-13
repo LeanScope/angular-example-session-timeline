@@ -9,9 +9,14 @@
 //
 // `--demo <name>` (as in `npm run demo stadtwerke`) lays `demos/<name>/.env` over `.env` and makes
 // the app open that demo (APP_DEMO). Only that one repository's values reach the bundle.
+//
+// `build` (not `--watch`) builds the app for its path `/<APP_NAME>/` (default group-discussion):
+// it sets the base href and lays the result out as dist/site/<APP_NAME>/, plus a Netlify
+// `_redirects` for that path. Several apps can then share one customer domain, one path each
+// (docs/hosting-apps.md). `npm start` keeps serving at `/`.
 
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, statSync, watchFile } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watchFile, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,13 +88,56 @@ if (demoAt >= 0 && !demo) {
 }
 const rest = demoAt >= 0 ? args.filter((_, i) => i !== demoAt && i !== demoAt + 1) : args;
 const usesEnv = command === 'serve' || command === 'build';
+/** A deployable build: laid out under the app's path (see the header). */
+const deployable = command === 'build' && !rest.includes('--watch');
+const DEFAULT_APP_NAME = 'group-discussion';
+
+/** APP_NAME, checked: it becomes a URL path segment. */
+function appNameOf(env) {
+  const name = (env['APP_NAME'] ?? '').trim().toLowerCase() || DEFAULT_APP_NAME;
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+    console.error(`APP_NAME "${name}" is no path segment: use lowercase letters, digits and dashes.`);
+    process.exit(1);
+  }
+  return name;
+}
+
+let appName = DEFAULT_APP_NAME;
 
 function ngArgs() {
   if (!usesEnv) return [ng, command, ...rest];
   const env = readAppEnv(demo);
   console.log(describeEnv(env));
   if (demo) console.log(`Demo "${demo}": ${demoEnvFile(demo)} laid over .env.`);
-  return [ng, command, ...rest, '--define', `LEANSCOPE_ENV=${JSON.stringify(appValues(env))}`];
+  const args = [ng, command, ...rest, '--define', `LEANSCOPE_ENV=${JSON.stringify(appValues(env))}`];
+  if (deployable) {
+    appName = appNameOf(env);
+    if (!rest.some((arg) => arg.startsWith('--base-href'))) args.push('--base-href', `/${appName}/`);
+  }
+  return args;
+}
+
+/** The Angular build output (dist/<project>/browser), as angular.json names the project. */
+function browserOutput() {
+  const workspace = JSON.parse(readFileSync(join(root, 'angular.json'), 'utf8'));
+  const project = Object.keys(workspace.projects ?? {})[0];
+  return join(root, 'dist', project, 'browser');
+}
+
+/**
+ * dist/site/<name>/ (the app) and dist/site/_redirects: `/` and `/<name>` lead to `/<name>/`, and
+ * every path under it that is not a file is the app (client-side routing).
+ */
+function layOutSite(name) {
+  const site = join(root, 'dist', 'site');
+  rmSync(site, { recursive: true, force: true });
+  mkdirSync(site, { recursive: true });
+  cpSync(browserOutput(), join(site, name), { recursive: true });
+  writeFileSync(
+    join(site, '_redirects'),
+    [`/ /${name}/ 302`, `/${name} /${name}/ 301`, `/${name}/* /${name}/index.html 200`, ''].join('\n'),
+  );
+  console.log(`Laid out for /${name}/ in dist/site (publish that folder).`);
 }
 
 let child;
@@ -103,6 +151,7 @@ function run() {
       run();
       return;
     }
+    if (code === 0 && deployable) layOutSite(appName);
     process.exit(code ?? (signal ? 1 : 0));
   });
 }

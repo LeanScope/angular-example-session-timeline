@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.14.0 — 2026-12-10
+
+- **Custom Agentic Session Apps.** The app can be installed in a repository as an app resource and
+  opened from LeanScope classic's home screen: classic starts the session and opens
+  `<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`. The token leaves the address bar
+  right away (`LeanScopeLaunch`), the session's `/config` names repository and choreo, and without
+  a login the repository is read through the session's own routes. Contract for classic:
+  `docs/apps-contract.md`. Needs the agent server's apps routes
+  (`tasks/todo-custom-agentic-session-apps.md` there).
+- **App picker.** Opened directly, a deployed app asks for a login and lists the app resources
+  named `APP_NAME` in every repository the user reaches (`/apps`); `/<repositoryId>/<_guid>`
+  launches one. With `LEANSCOPE_CHOREO_SCENARIO_GUID` or `LEANSCOPE_REPOSITORY_ID` set, `/` opens
+  the discussion as before.
+- **One path per app.** `npm run build` builds for `/<APP_NAME>/` (default `group-discussion`) into
+  `dist/site/`, with its `_redirects`, so several apps share one customer domain
+  (`docs/hosting-apps.md`). Only LeanScope may frame the app (`frame-ancestors`).
+
 ## 0.13.0 — 2026-12-06
 
 - **Sections not visited take no time.** Guide sections the discussion has not reached are no

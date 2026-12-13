@@ -189,6 +189,15 @@ export class DiscussionService {
     if (await this.session.attach(sessionToken)) await this.session.begin();
   }
 
+  /**
+   * Starts the session of the app resource picked after login (`/<repositoryId>/<appGuid>`) and
+   * opens its start gate, as `attach()` does for one LeanScope started: opening it is the start.
+   */
+  async launchApp(): Promise<void> {
+    await this.start();
+    if (this.session.session() && this.session.state() !== 'error') await this.session.begin();
+  }
+
   answer(value: Record<string, unknown>): Promise<boolean> {
     return this.session.submit(value);
   }

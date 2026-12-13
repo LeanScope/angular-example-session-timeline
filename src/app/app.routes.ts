@@ -2,8 +2,8 @@ import { Routes } from '@angular/router';
 import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
 import { AppShell } from './features/shell/app-shell';
-import { authGuard } from './leanscope/auth.guard';
-import { demoOrAuthGuard } from './features/discussion/demo';
+import { appGuard, authGuard } from './leanscope/auth.guard';
+import { entryGuard } from './features/launch/entry.guard';
 
 export const routes: Routes = [
   {
@@ -20,8 +20,8 @@ export const routes: Routes = [
     pathMatch: 'full',
     component: AppShell,
     // A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the login)
-    // opens without a login.
-    canActivate: [demoOrAuthGuard],
+    // opens without a login. A deployed app opened directly goes on to `/apps` (see entryGuard).
+    canActivate: [entryGuard],
     children: [
       {
         path: '',
@@ -30,6 +30,13 @@ export const routes: Routes = [
         title: 'Gruppendiskussion',
       },
     ],
+  },
+  {
+    // The app resources (Custom Agentic Session Apps) of this app the user reaches.
+    path: 'apps',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/launch/launch-page').then((m) => m.LaunchPage),
+    title: 'Apps',
   },
   {
     // The starter's pages: what is missing in the setup, and a generic session view.
@@ -44,6 +51,27 @@ export const routes: Routes = [
         title: 'Session · LeanScope MVP',
       },
     ],
+  },
+  {
+    // One app resource: `/<repositoryId>/<appGuid>`. LeanScope opens it with `?sessionToken=`
+    // of the session it started; picked after login, the app starts that session itself.
+    path: ':repositoryId/:appGuid',
+    component: AppShell,
+    canActivate: [appGuard],
+    children: [
+      {
+        path: '',
+        loadComponent: () =>
+          import('./features/discussion/discussion-page').then((m) => m.DiscussionPage),
+        title: 'Gruppendiskussion',
+      },
+    ],
+  },
+  {
+    // The same with the app name in front (`/<name>/<repositoryId>/<appGuid>`): what a launch URL
+    // looks like when the app is served at `/` (`npm start`) instead of under `/<name>/`.
+    path: ':appName/:repositoryId/:appGuid',
+    redirectTo: ':repositoryId/:appGuid',
   },
   { path: '**', redirectTo: '' },
 ];
