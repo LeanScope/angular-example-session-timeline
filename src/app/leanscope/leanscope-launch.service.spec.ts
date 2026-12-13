@@ -27,7 +27,7 @@ function setup(jwt: string | null = null) {
     if (url === `${LAUNCHED}/config`) {
       return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
     }
-    if (url.endsWith('/queries') || url.includes('/queries?')) return json({ data: { ok: true } });
+    if (/\/queries\/q-1(\?|$)/.test(url)) return json({ data: { ok: true } });
     if (url.startsWith(`${SERVER}/api/v1/apps?`)) {
       return json({
         apps: [
@@ -115,10 +115,13 @@ describe('RepositoryResourcesService', () => {
     const resources = TestBed.inject(RepositoryResourcesService);
 
     expect(resources.available).toBe(true);
-    expect(await resources.query('query { x }')).toEqual({ ok: true });
+    expect(await resources.run('q-1', { scenario: 's-1' })).toEqual({ ok: true });
     const read = calls.at(-1)!;
-    expect(read.url).toBe(`${LAUNCHED}/queries`);
+    expect(read.url).toBe(`${LAUNCHED}/queries/q-1`);
+    expect(read.init?.method).toBe('POST');
     expect(read.init?.headers).not.toHaveProperty('Authorization');
+    // Variables and nothing else: no document, no repository.
+    expect(JSON.parse(String(read.init?.body))).toEqual({ variables: { scenario: 's-1' } });
   });
 
   it('reads with the login in the picked repository', async () => {
@@ -126,10 +129,11 @@ describe('RepositoryResourcesService', () => {
     launch.select('7', 'app-1');
     const resources = TestBed.inject(RepositoryResourcesService);
 
-    await resources.query('query { x }');
+    await resources.run('q-1', { guids: ['a'] });
     const read = calls.at(-1)!;
-    expect(read.url).toBe(`${SERVER}/api/v1/queries?repositoryId=7`);
+    expect(read.url).toBe(`${SERVER}/api/v1/queries/q-1?repositoryId=7`);
     expect((read.init?.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt');
+    expect(JSON.parse(String(read.init?.body))).toEqual({ variables: { guids: ['a'] } });
   });
 
   it('is not available without login or session', () => {

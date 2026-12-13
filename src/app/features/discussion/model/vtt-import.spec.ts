@@ -3,7 +3,7 @@ import { guideFromMarkdown } from './guide-markdown';
 import { matchQuestions } from './question-match';
 import { toSelfContainedVtt } from './vtt-export';
 import { VttImportError, fromWebVtt, parseTimestamp, vttCast } from './vtt-import';
-import { MODERATOR_TRAIT, toModeratorRefs } from './actor-traits';
+import { MODERATOR_TRAIT, moderatorRefsFromPersonas } from './actor-traits';
 
 const fixture = (manifest: string, cues: string) =>
   `WEBVTT\nTitel\n\nNOTE\n\`\`\`yaml\n${manifest.trim()}\n\`\`\`\n\n${cues.trim()}\n`;
@@ -103,14 +103,25 @@ describe('fromWebVtt', () => {
     expect(fromWebVtt(fixture(MANIFEST, CUES), { moderatorRefs: ['p-inge'] }).moderator.name).toBe('Maren');
   });
 
-  it('reads the moderators from the Group Role relationships', () => {
-    const row = (ownerRef: string, value: string) => ({
-      ownerRef,
-      parameterOverrides: [{ parameterRef: MODERATOR_TRAIT.parameterRef, value }],
+  it('reads the moderators from the personas\' Group Role relationships', () => {
+    const persona = (guid: string, value: string, resourceRef = MODERATOR_TRAIT.resourceRef, parameterRef = MODERATOR_TRAIT.parameterRef) => ({
+      guid,
+      resourceRelationships_: [
+        { resourceRef: 'other-resource', parameterOverrides: [{ parameterRef: 'x', value: 'Moderator' }] },
+        { resourceRef, parameterOverrides: [{ parameterRef, value }] },
+      ],
     });
-    const data = { uxmData: { resourceRelationships: [row('F3CC44E7', 'Moderator'), row('p-2', 'Participant')] } };
-    expect(toModeratorRefs(data)).toEqual(['f3cc44e7']);
-    expect(toModeratorRefs(null)).toEqual([]);
+    expect(
+      moderatorRefsFromPersonas([
+        persona('F3CC44E7', ' moderator '),
+        persona('p-2', 'Participant'),
+        // `Moderator` on another resource or another parameter does not count.
+        persona('p-3', 'Moderator', 'segment'),
+        persona('p-4', 'Moderator', MODERATOR_TRAIT.resourceRef, 'share'),
+      ]),
+    ).toEqual(['f3cc44e7']);
+    expect(moderatorRefsFromPersonas([])).toEqual([]);
+    expect(moderatorRefsFromPersonas([{ guid: 'p-5', resourceRelationships_: null }])).toEqual([]);
   });
 
   it('refuses a file without a manifest', () => {

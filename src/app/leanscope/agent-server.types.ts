@@ -79,11 +79,24 @@ export interface AppLaunchResponse {
   joined?: boolean;
 }
 
-/** Response of `POST …/sessions/<token>/sessions`: a sibling session of an app-launched one. */
+/** Body of `POST …/sessions/<token>/handoff`: a sibling session of the one the token names. */
+export interface HandoffRequest {
+  targetScenarioGuid: string;
+  /** Entry step of the target; absent → the target choreo's own entry step. */
+  initialStateId?: string;
+  /** Join this session of the target instead of starting a fresh one. */
+  sessionScenarioGuid?: string;
+  initialInput?: Record<string, unknown>;
+}
+
+/** Response of `POST …/sessions/<token>/handoff`: the sibling session. */
 export interface SiblingSessionResponse {
+  sessionId?: string;
+  sessionScenarioGuid?: string;
   sessionToken: string;
   controllerUrl: string;
-  sessionScenarioGuid?: string;
+  uiUrl?: string;
+  markdown?: string;
 }
 
 /** `GET …/config`: what a session was started with. Only the fields this app reads. */

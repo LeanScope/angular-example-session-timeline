@@ -1,32 +1,22 @@
 import type { PersonaNode } from './study-mapper';
 import type { Participant, Study } from './study.model';
 
-/** The personas with the given guids, with portrait and profile. Runs on the token's repository. */
-export const PERSONAS_BY_GUID = `query PersonasByGuid($repositoryId: Int!, $guids: [String!]!) {
-  uxmData(repositoryId: $repositoryId) {
-    personas(where: { _guid: { in: $guids } }) {
-      guid: _guid
-      name
-      color: backgroundColor
-      quote
-      primaryRole_ { role }
-      image_ { customSizePublicUrls { m } }
-      sociodemographicInfo { key description }
-      profile { description }
-    }
-  }
-}`;
-
-/** A row of `PERSONAS_BY_GUID`. */
+/**
+ * A row of ❓Personas by guid (`RecordingQueries.personas`). Fields the published query does
+ * not read (yet) stay empty; the portrait falls back to the full-size image.
+ */
 export interface PersonaRow {
   guid: string;
   name?: string | null;
   color?: string | null;
   quote?: string | null;
   primaryRole_?: { role?: string | null } | null;
-  image_?: { customSizePublicUrls?: { m?: string | null } | null } | null;
+  image_?: { fullSizePublicUrl?: string | null; customSizePublicUrls?: { m?: string | null } | null } | null;
   sociodemographicInfo?: { key?: string | null; description?: string | null }[] | null;
   profile?: { description?: string | null }[] | null;
+  resourceRelationships_?:
+    | { resourceRef?: string | null; parameterOverrides?: { parameterRef?: string | null; value?: unknown }[] | null }[]
+    | null;
 }
 
 /** The `sociodemographicInfo` keys that make up the short demographics line, in this order. */
@@ -34,7 +24,7 @@ const DEMOGRAPHIC_KEYS = ['Age', 'Gender', 'Profession'];
 
 /**
  * The query's answer as personas. The server maps no fields, so it happens here:
- * portrait = `image_.customSizePublicUrls.m`, role = `primaryRole_.role`, demographics = Age,
+ * portrait = `image_.customSizePublicUrls.m` (else the full-size image), role = `primaryRole_.role`, demographics = Age,
  * Gender and Profession joined, profile = the profile paragraphs, and the other keyed
  * `sociodemographicInfo` entries become attributes.
  */
@@ -49,7 +39,7 @@ export function toRepositoryPersonas(data: unknown): PersonaNode[] {
     return {
       guid: row.guid,
       name: row.name ?? null,
-      imageUrl: row.image_?.customSizePublicUrls?.m ?? null,
+      imageUrl: row.image_?.customSizePublicUrls?.m ?? row.image_?.fullSizePublicUrl ?? null,
       role: row.primaryRole_?.role ?? null,
       profile: profile.length ? profile.join('\n\n') : null,
       demographics: demographics.length ? demographics.join(', ') : null,

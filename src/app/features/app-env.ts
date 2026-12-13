@@ -18,6 +18,17 @@ export interface AppEnv {
   playerChoreoGuid: string;
   /** `_guid` of the analysis choreo that answers questions about the study (APP_ANALYSIS_CHOREO_GUID). */
   analysisChoreoGuid: string;
+  /**
+   * `_guid`s of the published ❓queries a recording is read with (APP_RECORDING_*_QUERY_GUID):
+   * the members of the query bundle the entry choreo links. See `RecordingQueries`.
+   */
+  recordingQueries: {
+    steps: string;
+    scenario: string;
+    relationships: string;
+    resources: string;
+    personas: string;
+  };
   /** The demo `npm run demo <name>` was started for (APP_DEMO): shown when no `?demo` is given. */
   demo: string;
 }
@@ -29,6 +40,7 @@ export const EMPTY_APP_ENV: AppEnv = {
   studyQueryGuid: '',
   playerChoreoGuid: '',
   analysisChoreoGuid: '',
+  recordingQueries: { steps: '', scenario: '', relationships: '', resources: '', personas: '' },
   demo: '',
 };
 

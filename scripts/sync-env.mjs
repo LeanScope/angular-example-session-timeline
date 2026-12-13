@@ -100,6 +100,11 @@ const APP_SETTINGS = [
   'APP_STUDY_QUERY_GUID',
   'APP_PLAYER_CHOREO_GUID',
   'APP_ANALYSIS_CHOREO_GUID',
+  'APP_RECORDING_STEPS_QUERY_GUID',
+  'APP_RECORDING_SCENARIO_QUERY_GUID',
+  'APP_RECORDING_RELATIONSHIPS_QUERY_GUID',
+  'APP_RECORDING_RESOURCES_QUERY_GUID',
+  'APP_RECORDING_PERSONAS_QUERY_GUID',
 ];
 
 /**
@@ -122,6 +127,13 @@ export function appValues(env = readAppEnv()) {
       studyQueryGuid: env['APP_STUDY_QUERY_GUID'] ?? '',
       playerChoreoGuid: env['APP_PLAYER_CHOREO_GUID'] ?? '',
       analysisChoreoGuid: env['APP_ANALYSIS_CHOREO_GUID'] ?? '',
+      recordingQueries: {
+        steps: env['APP_RECORDING_STEPS_QUERY_GUID'] ?? '',
+        scenario: env['APP_RECORDING_SCENARIO_QUERY_GUID'] ?? '',
+        relationships: env['APP_RECORDING_RELATIONSHIPS_QUERY_GUID'] ?? '',
+        resources: env['APP_RECORDING_RESOURCES_QUERY_GUID'] ?? '',
+        personas: env['APP_RECORDING_PERSONAS_QUERY_GUID'] ?? '',
+      },
       demo: env['APP_DEMO'] ?? '',
     },
   };

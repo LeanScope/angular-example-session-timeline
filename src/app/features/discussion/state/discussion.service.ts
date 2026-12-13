@@ -176,7 +176,36 @@ export class DiscussionService {
   start(): Promise<void> {
     this.recorded.set(null);
     this.askers.set(new Set());
+    if (this.takePrepared()) return this.session.begin();
     return this.session.start();
+  }
+
+  /** The session `prepare()` created; nobody has opened its start gate yet. */
+  private readonly _prepared = signal(false);
+  /** True while the session is only prepared (created, its start gate still closed). */
+  readonly prepared = this._prepared.asReadonly();
+
+  /**
+   * Creates the entry choreo's session without opening its start gate (`autoStart: false`, or the
+   * picked app's launch, which waits there too). Nothing runs yet, but what the session sends
+   * first can be read: the released recordings in its `inventory` event. `start()` and
+   * `launchApp()` then open this session instead of creating another one.
+   *
+   * Does nothing when a session is already there or on its way.
+   */
+  async prepare(): Promise<void> {
+    if (this.session.session() || this.session.state() === 'connecting') return;
+    this._prepared.set(false);
+    await this.session.start({ autoStart: false });
+    this._prepared.set(!!this.session.session() && this.session.state() !== 'error');
+  }
+
+  /** True (once) when the session `prepare()` created is still there to be started. */
+  private takePrepared(): boolean {
+    const state = this.session.state();
+    const usable = this._prepared() && !!this.session.session() && state !== 'error' && state !== 'ended';
+    this._prepared.set(false);
+    return usable;
   }
 
   /**
@@ -184,6 +213,7 @@ export class DiscussionService {
    * opens its start gate: opening the window is the user's "start".
    */
   async attach(sessionToken: string): Promise<void> {
+    this._prepared.set(false);
     this.recorded.set(null);
     this.askers.set(new Set());
     if (await this.session.attach(sessionToken)) await this.session.begin();
@@ -194,6 +224,12 @@ export class DiscussionService {
    * opens its start gate, as `attach()` does for one LeanScope started: opening it is the start.
    */
   async launchApp(): Promise<void> {
+    if (this.takePrepared()) {
+      // The prepared session is the app's: open its gate.
+      this.recorded.set(null);
+      this.askers.set(new Set());
+      return this.session.begin();
+    }
     await this.start();
     if (this.session.session() && this.session.state() !== 'error') await this.session.begin();
   }

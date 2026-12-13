@@ -70,7 +70,7 @@ function fakeServer() {
     if (url === `${SERVER}/api/v1/sessions/launched/config`) {
       return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
     }
-    if (method === 'POST' && url === `${SERVER}/api/v1/sessions/launched/sessions`) {
+    if (method === 'POST' && url === `${SERVER}/api/v1/sessions/launched/handoff`) {
       return json({ sessionToken: 'tok', controllerUrl: CONTROLLER, sessionScenarioGuid: 'sibling-1' });
     }
     if (url === `${CONTROLLER}/history`) return json({ steps: [step('a', 'Hello!')] });
@@ -260,9 +260,10 @@ describe('LeanScopeSessionService', () => {
     );
     await service.start({ choreoScenarioGuid: 'player-1' });
 
-    const sibling = server.calls.find((c) => c.url === `${SERVER}/api/v1/sessions/launched/sessions`);
+    const sibling = server.calls.find((c) => c.url === `${SERVER}/api/v1/sessions/launched/handoff`);
+    expect(sibling?.method).toBe('POST');
     expect(sibling?.init?.headers).not.toHaveProperty('Authorization');
-    expect(JSON.parse(String(sibling?.init?.body))).toEqual({ choreoScenarioGuid: 'player-1' });
+    expect(JSON.parse(String(sibling?.init?.body))).toEqual({ targetScenarioGuid: 'player-1' });
     expect(service.session()?.sessionScenarioGuid).toBe('sibling-1');
     expect(service.state()).toBe('working');
     service.stop();

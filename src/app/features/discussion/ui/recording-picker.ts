@@ -3,8 +3,8 @@ import { DsButton, DsIcon, DsSkeleton } from '../../../design-system';
 import type { RecordingEntry } from '../model/repository-recording';
 
 /**
- * Lists the recorded discussions of the connected repository to open one. The page loads the
- * list (`RECORDINGS`) and hands it in; `null` means it is still being read.
+ * Lists the released recordings to open one. The page reads the list from the entry choreo's
+ * session (its first `inventory` event) and hands it in; `null` means it is still being read.
  */
 @Component({
   selector: 'app-recording-picker',
@@ -39,7 +39,7 @@ import type { RecordingEntry } from '../model/repository-recording';
             }
           </ul>
         } @else {
-          <p class="note">In diesem Repository gibt es keine aufgezeichnete Diskussion.</p>
+          <p class="note">Es wurden noch keine Aufzeichnungen freigegeben.</p>
         }
       } @else {
         <div class="loading" aria-busy="true" aria-label="Aufzeichnungen werden geladen">

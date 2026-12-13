@@ -43,7 +43,7 @@ export type SessionState =
  *
  *   start()  → creates a session, then GET …/history and GET …/events (SSE). Which route depends on
  *              how the app was opened (see LeanScopeLaunch):
- *              - opened by LeanScope, not signed in: POST …/sessions/<launched token>/sessions, a
+ *              - opened by LeanScope, not signed in: POST …/sessions/<launched token>/handoff, a
  *                sibling session in the launched session's repository, on the same credential
  *              - an app resource picked, its own choreo: POST /api/v1/apps/<guid>/launch (Bearer)
  *              - otherwise: POST /api/v1/sessions (Bearer: the signed-in user's login)
@@ -203,8 +203,8 @@ export class LeanScopeSessionService {
 
   /**
    * A session next to the one LeanScope opened the app for, without a login
-   * (`POST …/sessions/<launched token>/sessions`): same repository, same credential. The server
-   * allows it for sessions launched from an app resource only.
+   * (`POST …/sessions/<launched token>/handoff`): same repository, credential and API keys. Without
+   * an `initialStateId` the sibling starts at its choreo's entry step.
    */
   private async startSibling(overrides: Partial<SessionRequest>): Promise<void> {
     this.stop();
@@ -219,11 +219,11 @@ export class LeanScopeSessionService {
     }
     this._state.set('connecting');
     try {
-      const res = await this.fetch(`${controllerUrl}/sessions`, {
+      const res = await this.fetch(`${controllerUrl}/handoff`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          choreoScenarioGuid: choreo,
+          targetScenarioGuid: choreo,
           ...(overrides.initialInput ? { initialInput: overrides.initialInput } : {}),
         }),
       });

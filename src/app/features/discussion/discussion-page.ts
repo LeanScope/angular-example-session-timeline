@@ -12,6 +12,7 @@ import {
   inject,
   input,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -28,14 +29,28 @@ import { arrangeBlocks } from './model/arrangement';
 import { EMPTY_STUDY, type GuideQuestion, type Stimulus, type Study } from './model/study.model';
 import { toSelfContainedVtt } from './model/vtt-export';
 import { fromWebVtt, vttCast, type ImportedDiscussion } from './model/vtt-import';
-import { MODERATORS_BY_GUID, toModeratorRefs } from './model/actor-traits';
-import { loadRepositoryStimuli } from './model/repository-stimuli';
-import { GUIDE_BY_GUID, guideFromSources, toRepositoryGuide } from './model/repository-guide';
+import { moderatorRefsFromPersonas } from './model/actor-traits';
+import { withPublicImages } from './model/repository-stimuli';
+import { guideFromSources, toRepositoryGuide } from './model/repository-guide';
 import { matchQuestions } from './model/question-match';
-import { RECORDINGS, loadRecording, toRecordings, topicQuestions, type RecordingEntry } from './model/repository-recording';
+import {
+  readResources,
+  requireRecordingQueries,
+  rowsOf,
+  type RecordingQueries,
+  type ResourceRow,
+  type RunPublished,
+} from './model/recording-queries';
+import {
+  loadRecording,
+  topicQuestions,
+  type RecordingEntry,
+  type RepositoryRecording,
+} from './model/repository-recording';
+import { ReleasedRecordingsService } from './state/released-recordings.service';
 import { RecordingPicker } from './ui/recording-picker';
 import {
-  PERSONAS_BY_GUID,
+  type PersonaRow,
   repositoryColorOf,
   repositoryRoleOf,
   repositoryImageOf,
@@ -166,12 +181,34 @@ export class DiscussionPage implements OnInit {
   private readonly previewFold = viewChild<ElementRef<HTMLElement>>('previewFold');
   private readonly widget = inject(SupportWidget);
   protected readonly resources = inject(RepositoryResourcesService);
-  /** Blob URLs of the shown recording's repository files, revoked when another one loads. */
-  private fileUrls: string[] = [];
+  private readonly released = inject(ReleasedRecordingsService);
+  /** Runs a published query on whichever credential reaches the repository. */
+  private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
+
+  /** The recording queries (APP_RECORDING_*_QUERY_GUID); throws naming the missing settings. */
+  private queries(): RecordingQueries {
+    return requireRecordingQueries(this.env.recordingQueries);
+  }
+
+  /** Resources by guid; nothing to read needs no query (and no setting). */
+  private async readResources(guids: readonly string[]): Promise<ResourceRow[]> {
+    if (!guids.some((g) => g.trim())) return [];
+    return readResources(this.run, this.queries().resources, guids);
+  }
+
+  /** Personas by guid, as rows. */
+  private async readPersonas(guids: readonly string[]): Promise<PersonaRow[]> {
+    return rowsOf<PersonaRow>(await this.run(this.queries().personas, { guids }), 'personas');
+  }
   /** Bumped per recording, so a slow repository answer never lands on the next one. */
   private recording = 0;
   /** The recording's guide is being read from its repository. */
   protected readonly guideLoading = signal(false);
+  /**
+   * Signed in without a session LeanScope launched: the entry choreo's session is created with
+   * the page (launched, or only prepared), and the released recordings come with it.
+   */
+  private sessionComing = false;
   /** The picker of the repository's recordings: open, its list (`null` while read), its error. */
   protected readonly pickerOpen = signal(false);
   protected readonly recordings = signal<RecordingEntry[] | null>(null);
@@ -312,6 +349,22 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
+    // Signed in, the entry choreo's session comes a moment after the page (`launchApp`,
+    // `prepare`). Its first `inventory` event says which recordings are released, so read them
+    // once it is there; if it can't be created, say so instead of loading forever.
+    effect(() => {
+      const controllerUrl = this.discussion.session.session()?.controllerUrl;
+      const failed = this.discussion.session.state() === 'error' && !controllerUrl;
+      untracked(() => {
+        if (this.launch.controllerUrl()) return;
+        if (controllerUrl) void this.loadRecordings();
+        else if (failed && this.sessionComing && this.recordings() === null) {
+          this.recordingsError.set(
+            `Die freigegebenen Aufzeichnungen konnten nicht gelesen werden: ${this.discussion.session.error() ?? 'keine Sitzung'}`,
+          );
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       shell.status.set(null);
       this.widget.hide();
@@ -320,7 +373,10 @@ export class DiscussionPage implements OnInit {
     // in the agent server's support widget.
     effect(() => {
       const session = this.discussion.session.session();
-      if (!session?.sessionToken || this.recorded() || this.player.open()) return this.widget.hide();
+      // A prepared session (created only to read what it sends first) has nothing to say yet.
+      if (!session?.sessionToken || this.recorded() || this.player.open() || this.discussion.prepared()) {
+        return this.widget.hide();
+      }
       // Attached: the theme LeanScope opened the app with. Own session: the one in its uiUrl.
       const fromUi = urlParams(session.uiUrl);
       this.widget.show(session.sessionToken, {
@@ -383,11 +439,21 @@ export class DiscussionPage implements OnInit {
 
   ngOnInit(): void {
     const recording = this.recordingRef()?.trim();
+    const token = this.launchToken();
+    // Signed in, with an entry choreo (a picked app's, or LEANSCOPE_CHOREO_SCENARIO_GUID): its
+    // session tells which recordings are released. Created now and started only with the
+    // discussion (`prepare`), unless the app's session starts right away (`launchApp`).
+    this.sessionComing =
+      !this.isDemo() &&
+      !token &&
+      this.launch.mode() === 'login' &&
+      (this.appPicked() || !!this.launch.choreoScenarioGuid());
     // The recordings to choose from ("Studie", ⋮ menu), whatever is shown first.
     void this.loadRecordings();
     if (this.isDemo()) {
       void this.loadDemo(this.demoName()!);
     } else if (recording) {
+      if (this.sessionComing) void this.discussion.prepare();
       // One that can't be read leaves the URL, so the page is the usual one again.
       void this.showRecording(recording).then((shown) => {
         if (shown) return;
@@ -396,13 +462,14 @@ export class DiscussionPage implements OnInit {
       });
     } else {
       void this.store.refresh();
-      const token = this.launchToken();
       if (token) {
         this.ui.resetPosition();
         void this.discussion.attach(token);
       } else if (this.appPicked()) {
         this.ui.resetPosition();
         void this.discussion.launchApp();
+      } else if (this.sessionComing) {
+        void this.discussion.prepare();
       }
     }
   }
@@ -508,7 +575,10 @@ export class DiscussionPage implements OnInit {
     void this.loadRecordings();
   }
 
-  /** Reads which recorded discussions the connected repository has. */
+  /**
+   * Reads which recordings are released: the entry choreo's session sends them in its first
+   * `inventory` event. Without a session (signed in, nothing launched yet) nothing is released.
+   */
   private async loadRecordings(): Promise<void> {
     this.recordingsError.set(null);
     if (!this.resources.available) {
@@ -516,7 +586,14 @@ export class DiscussionPage implements OnInit {
       return;
     }
     try {
-      this.recordings.set(toRecordings(await this.resources.query(RECORDINGS)));
+      await this.launch.ready();
+      const controllerUrl = this.launch.controllerUrl() ?? this.discussion.session.session()?.controllerUrl;
+      if (!controllerUrl) {
+        // The entry choreo's session is on its way (the effect above reads it then); else none comes.
+        if (!this.sessionComing) this.recordings.set([]);
+        return;
+      }
+      this.recordings.set(await this.released.read(controllerUrl));
     } catch (err) {
       this.recordingsError.set(`Die Aufzeichnungen konnten nicht gelesen werden: ${reason(err)}`);
     }
@@ -542,8 +619,6 @@ export class DiscussionPage implements OnInit {
     this.loadingRecording.set(null);
     this.guideLoading.set(false);
     if (this.player.open()) this.player.close();
-    this.fileUrls.forEach((url) => URL.revokeObjectURL(url));
-    this.fileUrls = [];
     this.notice.set(null);
     this.ui.resetPosition();
     this.recordedTitle.set(null);
@@ -565,11 +640,7 @@ export class DiscussionPage implements OnInit {
     this.loadingRecording.set(guid);
     try {
       if (!this.resources.available) throw new Error('Ohne Anmeldung ist kein Repository verbunden.');
-      const recording = await loadRecording(
-        guid,
-        (document, variables) => this.resources.query(document, variables),
-        async (guids) => toModeratorRefs(await this.resources.query(MODERATORS_BY_GUID, { guids })),
-      );
+      const recording = await loadRecording(guid, this.run, this.queries());
       if (run !== this.opening) return false;
       // Shown at once; the sign stays until its portraits, guide and stimuli are there too.
       void this.showImported(recording).finally(settled);
@@ -639,29 +710,29 @@ export class DiscussionPage implements OnInit {
     try {
       const cast = vttCast(text);
       if (cast.namesModerator || !cast.personaRefs.length || !this.resources.available) return [];
-      return toModeratorRefs(await this.resources.query(MODERATORS_BY_GUID, { guids: cast.personaRefs }));
+      return moderatorRefsFromPersonas(await this.readPersonas(cast.personaRefs));
     } catch {
       return [];
     }
   }
 
   /**
-   * Fills the recording in from its repository (LEANSCOPE_REPOSITORY_ID): portraits and profiles of its
-   * personas (`PERSONAS_BY_GUID`, run as the signed-in user), the
-   * stimuli it names by `resourceRef` + `fileRef`, and the guide it names under `sources` when it
-   * brings none itself (the source's own `text`, else `GUIDE_BY_GUID`). Its turns are then assigned to that guide's questions by
-   * their words (`matchQuestions`). Without a login, or when the repository
-   * doesn't answer, the recording stays as the file has it.
+   * Fills the recording in from its repository: portraits and profiles of its personas
+   * (❓Personas by guid; a repository recording brought them along), the stimuli it names by
+   * `resourceRef` at their public image URL (❓Resources by guid; a repository recording's already
+   * have one), and the guide it names under `sources` when it brings none itself (the source's own
+   * `text`, else ❓Resources by guid). Its turns are then assigned to that guide's questions by
+   * their words (`matchQuestions`). Without a credential, or when the repository doesn't answer,
+   * the recording stays as the file has it.
    */
   private async connectRecording(imported: ImportedDiscussion): Promise<void> {
     const run = ++this.recording;
-    this.fileUrls.forEach((url) => URL.revokeObjectURL(url));
-    this.fileUrls = [];
     // A file's own guide (and its tags) wins; `sources` only fills the gap.
     const sources = imported.study.guide ? [] : imported.sources;
+    const unread = imported.files.filter((f) => !f.url);
     if (!this.resources.available) {
       const kept = [
-        ...(imported.files.length ? [`${imported.files.length} Stimuli`] : []),
+        ...(unread.length ? [`${unread.length} Stimuli`] : []),
         ...(sources.length ? ['Leitfaden'] : []),
       ];
       if (kept.length) {
@@ -671,29 +742,24 @@ export class DiscussionPage implements OnInit {
       return;
     }
     this.guideLoading.set(sources.length > 0);
+    const brought = (imported as RepositoryRecording).personaRows;
+    const ownGuide = sources.length ? guideFromSources(sources) : null;
     const [personas, files, guideRead] = await Promise.allSettled([
-      imported.personaRefs.length
-        ? this.resources.query(PERSONAS_BY_GUID, { guids: imported.personaRefs }).then(toRepositoryPersonas)
-        : Promise.resolve([]),
-      loadRepositoryStimuli(imported.files, (resource, file) => this.resources.file(resource, file)),
+      brought
+        ? Promise.resolve(toRepositoryPersonas({ uxmData: { personas: brought } }))
+        : imported.personaRefs.length
+          ? this.readPersonas(imported.personaRefs).then((rows) => toRepositoryPersonas({ uxmData: { personas: rows } }))
+          : Promise.resolve([]),
+      this.readResources(unread.map((f) => f.resourceRef ?? '')).then((rows) => withPublicImages(imported.files, rows)),
       // A repository recording brings its guide's text along; only a file's `sources` need the query.
-      sources.length
-        ? Promise.resolve(guideFromSources(sources)).then(
-            (own) =>
-              own ??
-              this.resources
-                .query(GUIDE_BY_GUID, { guids: sources.map((s) => s.resourceRef) })
-                .then((data) => toRepositoryGuide(data, sources)),
+      sources.length && !ownGuide
+        ? this.readResources(sources.map((s) => s.resourceRef)).then((rows) =>
+            toRepositoryGuide({ uxmData: { resources: rows } }, sources),
           )
-        : Promise.resolve(null),
+        : Promise.resolve(ownGuide),
     ]);
-    const loaded = files.status === 'fulfilled' ? files.value : [];
-    const urls = [...new Set(loaded.map((s) => s.url))];
-    if (run !== this.recording) {
-      urls.forEach((url) => URL.revokeObjectURL(url));
-      return;
-    }
-    this.fileUrls = urls;
+    const loaded = files.status === 'fulfilled' ? files.value : imported.files.filter((f) => !!f.url);
+    if (run !== this.recording) return;
     this.guideLoading.set(false);
 
     const found = personas.status === 'fulfilled' ? personas.value : [];

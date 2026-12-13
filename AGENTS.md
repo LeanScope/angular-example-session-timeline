@@ -110,6 +110,8 @@ for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
 | `GET {controllerUrl}/events` | SSE stream: `step`, `gate`, `session_ending`, `error`, … |
 | `GET {controllerUrl}/steps/pending` | What the session asks right now, with a JSON Schema |
 | `POST {controllerUrl}/submit` | Answers the pending question with JSON matching that schema |
+| `POST {controllerUrl}/queries/{guid}` | Runs a published Query resource the choreo links, body `{ variables }` (no ad-hoc documents) |
+| `POST {controllerUrl}/handoff` | A sibling session `{ targetScenarioGuid }` on the same credential |
 
 Only `POST /api/v1/sessions` needs the login. The session routes are authorized by the
 `sessionToken` in the URL.

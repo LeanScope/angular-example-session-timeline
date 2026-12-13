@@ -73,7 +73,7 @@ const STIMULI = 'image/*,application/pdf';
                 } @else if (!recordings()) {
                   Aufzeichnungen werden geladen …
                 } @else if (!recordings()!.length) {
-                  Im verbundenen Repository gibt es keine aufgezeichnete Diskussion.
+                  Es wurden noch keine Aufzeichnungen freigegeben.
                 } @else if (chosen()) {
                   Leitfaden, Stimuli und Teilnehmende kommen aus dieser Aufzeichnung
                 } @else {

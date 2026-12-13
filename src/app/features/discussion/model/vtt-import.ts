@@ -58,7 +58,7 @@ import { QUESTION_TAG, doneQuestions } from './transcript-mapper';
  *
  * The moderator is the actor whose Group Role `type` is `Moderator`; the older
  * `moderator: true` is still read. When the file names none, the caller may pass the guids the
- * repository gives that Group Role (`moderatorRefs`, from `MODERATORS_BY_GUID`). Known traits (the segment's share) show as attributes.
+ * repository gives that Group Role (`moderatorRefs`, from ❓Personas by guid via `moderatorRefsFromPersonas`). Known traits (the segment's share) show as attributes.
  *
  * The manifest must contain no blank line: a blank line ends a `NOTE`. `[q_a1]` in a moderator
  * cue opens that guide question, as in a live session. The cue times are the clip times.
@@ -182,7 +182,7 @@ const ENTITIES: Record<Entity, string> = {
 
 export interface VttImportOptions {
   /**
-   * Persona guids the repository gives the Group Role `Moderator` (`MODERATORS_BY_GUID`). Used
+   * Persona guids the repository gives the Group Role `Moderator` (`moderatorRefsFromPersonas`). Used
    * only when the file itself names no moderator; the file's own word wins.
    */
   moderatorRefs?: Iterable<string>;

@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.15.0 — 2026-12-13
+
+- **The agent server's apps contract (0.191.0).** Opened by LeanScope, the app runs everything on
+  its session token. Side sessions (player, analysis, ingest) start through
+  `POST {controllerUrl}/handoff`. Reads run **published queries only**
+  (`POST {controllerUrl}/queries/<guid>` with `{ variables }`); signed in, the same queries run with
+  the login as Bearer. The app sends no GraphQL documents of its own any more.
+- **Released recordings.** The recordings to pick are the ones the entry choreo's 🍱 Inventory
+  releases (`availableSessions`), sent in the session's first `inventory` event, titled by its
+  schema. Nothing released shows "Es wurden noch keine Aufzeichnungen freigegeben."
+  Signed in, the entry choreo's session is created with the page but not started (`prepare`), so
+  the list is there even with a `?recording=` link; starting the discussion opens that session's
+  gate instead of creating a second one.
+- **Faster recordings.** A recording is read with the five queries of `🗂️ Recorded session
+  queries` in three waves (steps + scenario; relationships + personas; resources) instead of
+  nested reads. Stimuli show at their public image URL, without the private file route.
+- **Damaged recordings.** Steps with several starting points show an error instead of a guessed
+  order.
+
 ## 0.14.0 — 2026-12-10
 
 - **Custom Agentic Session Apps.** The app can be installed in a repository as an app resource and

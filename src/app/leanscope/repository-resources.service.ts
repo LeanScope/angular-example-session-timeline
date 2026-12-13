@@ -4,41 +4,22 @@ import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
 
 /**
- * Reads the app's repository (`LeanScopeLaunch.repositoryId`: the launched session's, the picked
- * app's, else LEANSCOPE_REPOSITORY_ID), with whichever credential reaches it:
+ * Runs the PUBLISHED queries of the app's repository (`LeanScopeLaunch.repositoryId`: the launched
+ * session's, the picked app's, else LEANSCOPE_REPOSITORY_ID), by guid, with whichever credential
+ * reaches it:
  *
- * - **Signed in**: the login JWT as Bearer and `?repositoryId=<id>`, because a login names no
- *   repository (see the agent server's tasks/todo-login-jwt-repository-reads.md).
- * - **Opened by LeanScope without a login**: the session token. The same reads go to the
- *   launched session's own routes (`…/sessions/<token>/queries`, `…/resources/…`); the server
- *   fixes the repository to the session's, so none is named.
+ *   run(queryGuid, variables)
+ *     - **Opened by LeanScope without a login**: `POST …/sessions/<token>/queries/<guid>` with
+ *       `{ variables }` and nothing else. The session is the capability: it may run the Query
+ *       resources its choreo links (a query bundle counts), and the Query decides which of the
+ *       session's repositories it reads.
+ *     - **Signed in**: `POST /api/v1/queries/<guid>?repositoryId=<id>` with the login as Bearer
+ *       (deprecated on the server, still working), because a login names no repository.
  *
- * The reads:
- *
- *   query(document, variables)  → POST /api/v1/queries               (Bearer)
- *                                 The caller's own read query, run against that
- *                                 repository. It declares `$repositoryId: Int!`; the server
- *                                 fills it in. Only `query` operations run. Returns the GraphQL
- *                                 `data` as is; the caller maps the fields.
- *   file(resource, file)        → GET /api/v1/resources/<resourceGuid>/files/<fileGuid>
- *                                 (Bearer) → a blob URL and the file's MIME type (the
- *                                 response's `Content-Type`). A file is reached through the
- *                                 resource that lists it in its `fileRefs`.
- *   fileUrl(resource, file)     → the same, the blob URL only.
- *
- * Unlike `LeanScopeSessionService.runQuery` (a published query, by guid), this needs no session
- * of the choreo to have run on the server.
- *
- * Private files can't be an `<img src>` (an image request sends no Bearer), so a file is fetched
- * with it and handed out as a blob URL. Revoke it with `URL.revokeObjectURL` when it is
- * no longer shown.
+ * Either way the server injects `$repositoryId`; the result is the GraphQL `data` as is, and the
+ * caller maps the fields. No ad-hoc documents and no private file route: a resource's image comes
+ * with its public URL (`image_.fullSizePublicUrl`).
  */
-/** A fetched file: a blob URL to show it, and its own MIME type ('' when the server names none). */
-export interface RepositoryFile {
-  url: string;
-  mimeType: string;
-}
-
 @Injectable({ providedIn: 'root' })
 export class RepositoryResourcesService {
   private readonly config = inject(LEANSCOPE_CONFIG);
@@ -60,28 +41,15 @@ export class RepositoryResourcesService {
     }
   }
 
-  async query<T = unknown>(document: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const res = await this.call('queries', {
+  async run<T = unknown>(queryGuid: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const res = await this.call(`queries/${encodeURIComponent(queryGuid.trim())}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: document, variables }),
+      body: JSON.stringify({ variables }),
     });
     const body = (await res.json()) as { data?: T; errors?: { message?: string }[] };
     if (body.errors?.length) throw new Error(body.errors.map((e) => e.message ?? 'unknown error').join('; '));
     return body.data as T;
-  }
-
-  async file(resourceGuid: string, fileGuid: string): Promise<RepositoryFile> {
-    const res = await this.call(
-      `resources/${encodeURIComponent(resourceGuid.trim())}/files/${encodeURIComponent(fileGuid.trim())}`,
-    );
-    const blob = await res.blob();
-    // "image/png; charset=…" → "image/png"
-    return { url: URL.createObjectURL(blob), mimeType: blob.type.split(';')[0].trim().toLowerCase() };
-  }
-
-  async fileUrl(resourceGuid: string, fileGuid: string): Promise<string> {
-    return (await this.file(resourceGuid, fileGuid)).url;
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<Response> {

@@ -96,10 +96,24 @@ agent server's own UI when the app does not answer. Classic never builds the app
 The optional `overrides` can only change `sessionScenarioGuid` and `initialInput`:
 `{ "repositoryId": 2449, "overrides": { "initialInput": { "topic": "Tarife" } } }`.
 
-**Why no login token travels.** Only the session token is in the URL. It authorizes that one
-session's routes, and, because the session was launched from an app resource by a member of the
-repository, read-only access to that repository and sibling sessions of the same app. The app
-removes the token from the address bar as soon as it loads.
+**Why no login token travels.** Only the session token is in the URL. The session is the
+capability: every read and every sibling session runs on that token. The app removes the token
+from the address bar as soon as it loads.
+
+### What the app does with the session token
+
+Agent server 0.191.0 on (contract: `leanscope-agent-server/docs/apps.md`):
+
+| Call | What for |
+|---|---|
+| `GET {controllerUrl}/config` | Repository, entry choreo, and `app: { _guid, name }` after an app launch |
+| `GET {controllerUrl}/events` | The first `inventory` event (replayed to late subscribers) carries what the choreo's 🍱 Inventory keeps, e.g. the released recordings (`availableSessions`) |
+| `GET {controllerUrl}/choreo/resources` | What this session may read: `{ guid, name, key, types }` |
+| `POST {controllerUrl}/queries/{queryResourceGuid}` | Runs a **published** Query resource that the choreo links (a query bundle counts). Body `{ variables }` and nothing else: no document, no `repositoryId`. The Query decides which repository it reads |
+| `POST {controllerUrl}/handoff` | A sibling session `{ targetScenarioGuid, initialStateId?, sessionScenarioGuid?, initialInput? }`: same repository, credential and API keys. Without `initialStateId` it starts at the target's entry step |
+
+Anything the choreo does not link answers 403 `resource-not-linked`; an ended session answers 404.
+Stimulus images need no route: a resource's `image_.fullSizePublicUrl` is public.
 
 ## 4. Frames
 
