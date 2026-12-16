@@ -156,6 +156,11 @@
             </button>
           }
         } @else if (hub.choice(); as choice) {
+          @if (shownRecording() || loadingRecording()) {
+            <p class="hub-recording">
+              <ds-icon name="report" /> <span>{{ recordingLabel() }}</span>
+            </p>
+          }
           <app-hub-switcher
             [choice]="choice"
             [submitting]="hub.submitting()"

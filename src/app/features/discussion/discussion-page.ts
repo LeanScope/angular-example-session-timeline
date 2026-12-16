@@ -131,6 +131,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
   ],
   host: {
     '[class.player-mode]': 'player.open()',
+    '[class.hub-panel-mode]': 'hubPanel()',
     '[attr.data-theme]': "player.open() ? 'dark' : null",
     '(document:keydown.escape)': 'closePlayer()',
   },
@@ -178,14 +179,16 @@ export class DiscussionPage implements OnInit {
    */
   protected readonly inHub = computed(() => !this.isDemo() && !!this.launch.address() && this.hub.view() !== null);
   /**
-   * In the hub, the middle of the page is the session's question as tiles, with no timeline:
-   * the recordings while browsing, the tasks while the hub asks and nothing is shown yet.
+   * In the hub and while browsing, the page is the session's question as tiles: the tasks, or
+   * the recordings. No timeline, preview or sidebars: those belong to playing and commenting.
    */
   protected readonly hubPanel = computed(() => {
     if (!this.inHub()) return false;
     const view = this.hub.view();
-    return view === 'browse' || (view === 'hub' && !this.shownRecording() && !this.loadingRecording());
+    return view === 'browse' || view === 'hub';
   });
+  /** "X" asked for another recording while a task ran: browse once the hub asks again. */
+  private readonly browseNext = signal(false);
   protected readonly resources = inject(RepositoryResourcesService);
   /** Runs a published query through the session (launched, or the adopted entry session). */
   private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
@@ -362,6 +365,14 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
+    // Leaving a task for another recording takes two answers: `back`, then the hub's browse.
+    effect(() => {
+      if (!this.browseNext() || !this.hub.choice()) return;
+      untracked(() => {
+        this.browseNext.set(false);
+        void this.hub.browse();
+      });
+    });
     // In the hub, the session's recording (picked here, prefilled, or kept from before a
     // resume) is the one shown. The address never drives which recording that is.
     effect(() => {
@@ -591,6 +602,14 @@ export class DiscussionPage implements OnInit {
     }
   }
 
+  /** Heads for the browse task: at once from the hub, through `back` from a task. */
+  private leaveForBrowse(): void {
+    const view = this.hub.view();
+    if (view === 'browse') return;
+    if (view !== 'hub' && !this.hub.choice()) this.browseNext.set(true);
+    void this.hub.browse();
+  }
+
   /**
    * Shows the recording picked. In the hub it answers the browse task too, and the session keeps
    * the pick (the address does not); elsewhere the URL keeps it.
@@ -619,6 +638,9 @@ export class DiscussionPage implements OnInit {
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
+    // In the hub, another recording is the browse task's: head there (the session keeps its
+    // pick until a new one is answered).
+    if (this.inHub()) this.leaveForBrowse();
     // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
     if (!this.launch.address()) {
       void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });

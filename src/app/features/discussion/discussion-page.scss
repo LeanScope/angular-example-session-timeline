@@ -262,12 +262,35 @@
   }
 }
 
-// The hub session's question as tiles, in place of the stage (nothing shown yet, or browsing).
+// The hub and browsing: the session's question alone, centred, without sidebars or view toggles.
+:host(.hub-panel-mode) {
+  .sidebar,
+  .sidebar-toggle,
+  .top-end > [ds-button] {
+    display: none;
+  }
+
+  .discussion-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hub-recording {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+// The hub session's question as tiles, in place of the stage.
 .hub-panel {
   display: grid;
   align-content: start;
   justify-items: start;
   gap: var(--space-4);
+  width: min(64rem, 100%);
+  margin-inline: auto;
   padding: var(--space-6) var(--space-5);
   overflow: auto;
 
