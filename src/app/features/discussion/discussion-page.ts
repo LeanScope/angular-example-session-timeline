@@ -74,7 +74,6 @@ import { HubViewState } from './state/hub-view';
 import { PlayerService } from './player/player.service';
 import { PlayerStrip } from './player/player-strip';
 import { SpeechQueue } from './player/speech-queue';
-import { HubSwitcher } from './ui/hub-switcher';
 import { RecordingTiles } from './ui/recording-tiles';
 import { BusyLine } from './ui/busy-line';
 
@@ -121,7 +120,6 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     PlayerStrip,
     QuestionSidebar,
     RecordingPicker,
-    HubSwitcher,
     RecordingTiles,
     BusyLine,
   ],
@@ -189,24 +187,19 @@ export class DiscussionPage implements OnInit {
    */
   protected readonly hubPanel = computed(() => {
     if (!this.inHub()) return false;
-    const view = this.hub.view();
-    return view === 'browse' || view === 'hub' || this.noRecording();
+    // Browsing (not a pick on its way), or nothing to show: the recordings to pick from. A
+    // recording shown is the page itself; the hub's tasks are its controls (▶, comments).
+    return this.noRecording() || (this.hub.view() === 'browse' && !this.hub.busy());
   });
   /** No recording shown or on its way: in the hub, that means picking one. */
   private readonly noRecording = computed(() => !this.shownRecording() && !this.loadingRecording());
-  /**
-   * The hub panel shows the recordings to pick from: browsing, or in the hub with no recording
-   * shown (none picked yet, or closed with "X"). Else it shows the hub's tasks.
-   */
-  protected readonly showRecordingTiles = computed(() => this.hub.view() === 'browse' || this.noRecording());
   /** The session's pick the user closed with "X": not shown again until they pick one. */
   private readonly closedPick = signal<string | null>(null);
   /** What the page waits for in the hub, said where it is rebuilt; `null` when idle. */
   protected readonly hubBusy = computed(() => {
     if (!this.inHub()) return null;
     if (this.loadingRecording()) return 'Aufzeichnung wird geladen …';
-    if (this.hub.submitting() && this.hub.submitting() === this.hub.pick()) return 'Aufzeichnung wird übernommen …';
-    if (this.hub.busy()) return 'Einen Moment …';
+    if (this.hubPanel() && this.hub.busy()) return 'Einen Moment …';
     return null;
   });
   protected readonly resources = inject(RepositoryResourcesService);
@@ -560,11 +553,16 @@ export class DiscussionPage implements OnInit {
   /** The accent Play button: starts the discussion (playing one back comes back later). */
   protected play(): void {
     if (!this.hasClips()) return this.startDiscussion();
+    // In the hub, ▶ is the play task: the session follows in the background (`/speak` works
+    // in any state, so playback does not wait for it).
+    if (this.inHub()) this.hub.enter('play');
     this.morph(() => this.player.play());
   }
 
   protected closePlayer(): void {
-    if (this.player.open()) this.morph(() => this.player.close());
+    if (!this.player.open()) return;
+    if (this.inHub()) this.hub.enter('hub');
+    this.morph(() => this.player.close());
   }
 
   /** Changes the layout as a view transition: the theme fades, the preview grows or shrinks. */
@@ -677,7 +675,7 @@ export class DiscussionPage implements OnInit {
       this.closedPick.set(null);
       void this.hub.pickVia(guid);
     }
-    if (!(await this.showRecording(guid)) || this.inHub()) return;
+    if (!(await this.showRecording(guid)) || this.launch.address()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
 
@@ -698,9 +696,9 @@ export class DiscussionPage implements OnInit {
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
-    // In the hub, closing it leaves play or comment; the hub then offers the recordings again.
-    // The session keeps its pick until another is answered.
-    if (this.inHub() && this.hub.view() !== 'hub' && this.hub.view() !== 'browse') void this.hub.back();
+    // In the hub, closing it leaves play or comment (in the background); the page offers the
+    // recordings again. The session keeps its pick until another is answered.
+    if (this.inHub()) this.hub.enter('hub');
     // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
     if (!this.launch.address()) {
       void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });

@@ -283,7 +283,6 @@
   color: var(--color-muted);
 }
 
-.hub-panel.busy app-hub-switcher,
 .hub-panel.busy app-recording-tiles {
   opacity: 0.6;
   transition: opacity var(--motion-fast) var(--ease-standard);
@@ -300,8 +299,7 @@
   padding: var(--space-6) var(--space-5);
   overflow: auto;
 
-  app-recording-tiles,
-  app-hub-switcher {
+  app-recording-tiles {
     justify-self: stretch;
   }
 
@@ -312,21 +310,10 @@
   }
 }
 
-// The hub session's question (what to do next), or the way back to it, above the stage.
-.hub-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-
-  app-hub-switcher {
-    flex: 1;
-  }
-
-  .error {
-    font-size: var(--text-sm);
-    color: var(--color-danger, inherit);
-  }
+.hub-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-danger, inherit);
 }
 
 // Player mode (PlayerService.open): the page covers the window in the dark theme
@@ -349,7 +336,6 @@
   .banner,
   .sidebar,
   .actions,
-  .hub-bar,
   app-discussion-question,
   app-multitrack-timeline {
     display: none;

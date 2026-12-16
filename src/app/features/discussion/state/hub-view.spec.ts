@@ -231,6 +231,27 @@ describe('HubViewState', () => {
     expect(hub.error()).toMatch(/nicht geantwortet/);
   });
 
+  it('moves the session to the task a control stands for, in the background', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(false));
+    hub.enter('play');
+    TestBed.tick();
+    await Promise.resolve();
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-play' });
+
+    // In play, closing the player leaves it again through its `back`.
+    stack.set([HUB, task('play-recording')]);
+    pendingQuestion.set(backQuestion);
+    hub.enter('hub');
+    TestBed.tick();
+    await Promise.resolve();
+    expect(submit).toHaveBeenLastCalledWith({ back: true });
+    stack.set([HUB]);
+    TestBed.tick();
+    expect(hub.view()).toBe('hub');
+  });
+
   it('never submits a disabled option', async () => {
     const hub = TestBed.inject(HubViewState);
     stack.set([HUB]);

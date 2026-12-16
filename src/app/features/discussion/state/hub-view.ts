@@ -109,6 +109,12 @@ export class HubViewState {
    * Submitted as soon as it asks; given up when it does not ask in time.
    */
   private readonly queued = signal<string | null>(null);
+  /**
+   * Where the app moves the session in the background (`enter`): the task a control stands
+   * for (▶ = play), or the hub. Walked one answer at a time; dropped once it runs, or in time.
+   */
+  private readonly target = signal<HubView | null>(null);
+  private targetTimer: ReturnType<typeof setTimeout> | undefined;
   /** A recording can be picked now: browse asks for one, the hub offers browse, or a task can be left. */
   readonly canPick = computed(
     () => this.recordingAsked() !== undefined || !!this.browseOption() || this.canGoBack(),
@@ -128,6 +134,25 @@ export class HubViewState {
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.timer);
       clearTimeout(this.queueTimer);
+      clearTimeout(this.targetTimer);
+    });
+    // `enter`: one answer per question the session asks, until the target task runs. A pick on
+    // its way goes first.
+    effect(() => {
+      const target = this.target();
+      if (!target || this._submitting() || this.queued()) return;
+      if (this.running() === target) {
+        untracked(() => this.dropTarget());
+        return;
+      }
+      const option = target === 'hub' ? undefined : this.optionFor(target);
+      const leave = !option && this.running() !== 'hub' && this.canGoBack();
+      if (!option && !leave) return;
+      untracked(() => {
+        void (option ? this.choose(option) : this.back()).then((taken) => {
+          if (!taken && this.target() === target) this.dropTarget();
+        });
+      });
     });
     // A pick made anywhere in the hub walks the session to the browse task, one answer per
     // question it asks: `back` out of a running task, the hub's browse option, then the pick.
@@ -158,7 +183,33 @@ export class HubViewState {
 
   /** The hub's enabled option that leads to the browse task, if it asks now. */
   private browseOption(): HubOption | undefined {
-    return this.choice()?.options.find((o) => !o.disabled && viewHintOf(o) === 'browse');
+    return this.optionFor('browse');
+  }
+
+  /** The hub's enabled option that leads to `view`, if the hub asks now. */
+  private optionFor(view: Exclude<HubView, 'hub'>): HubOption | undefined {
+    return this.choice()?.options.find((o) => !o.disabled && viewHintOf(o) === view);
+  }
+
+  /**
+   * Moves the session to `view` in the background, the way the app's controls imply it (▶ is
+   * play): leaves a running task, then picks the hub's option. Nothing waits for it; given up
+   * when the session does not get there in time.
+   */
+  enter(view: HubView): void {
+    if (this.running() === view && !this.target()) return;
+    this.target.set(view);
+    clearTimeout(this.targetTimer);
+    this.targetTimer = setTimeout(() => {
+      if (this.target() !== view) return;
+      console.info(`[hub] the session did not get to ${view} in time: left where it is`);
+      this.dropTarget();
+    }, SWITCH_TIMEOUT_MS * 3);
+  }
+
+  private dropTarget(): void {
+    this.target.set(null);
+    clearTimeout(this.targetTimer);
   }
 
   /**
@@ -168,7 +219,8 @@ export class HubViewState {
    */
   async pickVia(guid: string): Promise<boolean> {
     if (this.recordingAsked() !== undefined) return this.pickRecording(guid);
-    if (!this.canPick() || this._submitting()) return false;
+    if (this._submitting()) return false;
+    this.dropTarget();
     const before = this.picked();
     this.picked.set(guid);
     this.queued.set(guid);

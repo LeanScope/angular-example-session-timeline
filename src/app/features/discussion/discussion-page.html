@@ -168,67 +168,27 @@
         @if (hubBusy(); as label) {
           <app-busy-line [label]="label" />
         }
-        @if (showRecordingTiles()) {
-          <app-recording-tiles
-            [recordings]="recordings()"
-            [error]="recordingsError()"
-            [current]="hub.pick()"
-            [busy]="hub.busy() ? hub.pick() : null"
-            [disabled]="!hub.canPick() || hub.busy()"
-            (picked)="pickRecording($event)"
-            (retry)="reloadRecordings()"
-          />
-          @if (hub.view() === 'browse' && hub.canGoBack()) {
-            <button ds-button variant="ghost" type="button" [disabled]="hub.busy()" (click)="hub.back()">
-              <ds-icon name="back" /> Zurück zur Übersicht
-            </button>
-          }
-        } @else if (hub.choice(); as choice) {
-          <p class="hub-recording">
-            <ds-icon name="report" /> <span>{{ recordingLabel() }}</span>
-          </p>
-          <app-hub-switcher
-            [choice]="choice"
-            [submitting]="hub.submitting()"
-            [error]="hub.error()"
-            (picked)="hub.choose($event)"
-          />
-        } @else if (!hubBusy()) {
-          <app-busy-line />
-        }
+        <app-recording-tiles
+          [recordings]="recordings()"
+          [error]="recordingsError()"
+          [current]="hub.pick()"
+          [busy]="hub.busy() ? hub.pick() : null"
+          [disabled]="hub.busy()"
+          (picked)="pickRecording($event)"
+          (retry)="reloadRecordings()"
+        />
         @if (hub.error(); as error) {
           <p class="error" role="alert">{{ error }}</p>
         }
       </div>
     } @else {
-    <!-- The hub session around a recording shown: what to do next, or the way back. -->
+    <!-- The hub around a recording shown: its tasks are the page's controls (▶, comments); only
+         what is on its way and what failed shows here. -->
     @if (hubBusy(); as label) {
       <app-busy-line [label]="label" [floating]="true" />
     }
-    @if (inHub()) {
-      <div class="hub-bar">
-        @if (hub.choice(); as choice) {
-          <app-hub-switcher
-            [choice]="choice"
-            [submitting]="hub.submitting()"
-            [error]="hub.error()"
-            (picked)="hub.choose($event)"
-          />
-        } @else if (hub.canGoBack()) {
-          <button
-            ds-button
-            variant="secondary"
-            type="button"
-            [disabled]="!!hub.submitting()"
-            (click)="hub.back()"
-          >
-            <ds-icon name="back" /> Zurück zur Übersicht
-          </button>
-          @if (hub.error(); as error) {
-            <span class="error" role="alert">{{ error }}</span>
-          }
-        }
-      </div>
+    @if (inHub() && hub.error(); as error) {
+      <p class="hub-error" role="alert">{{ error }}</p>
     }
 
     <!-- Folds away like the sidebars (see .preview-fold); only gone without room for it. -->
