@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import type { ChoreoStackFrame } from '../../../leanscope/agent-server.types';
-import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import { DiscussionService } from './discussion.service';
 import {
   HUB_CHOICE_FIELD,
   RECORDING_FIELD,
@@ -63,7 +64,11 @@ export function viewOf(stack: readonly ChoreoStackFrame[]): HubView | null {
  */
 @Injectable()
 export class HubViewState {
-  private readonly session = inject(LeanScopeSessionService);
+  /**
+   * The page's session (`DiscussionService.session`, a child instance of its own), never the
+   * root `LeanScopeSessionService`, which follows no session here.
+   */
+  private readonly session: LeanScopeSessionService = inject(DiscussionService).session;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /** The switch asked for; the next `choreo` frame resets it. */

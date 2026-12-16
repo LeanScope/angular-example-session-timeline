@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
-import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import { DiscussionService } from './discussion.service';
 import { HubViewState, SWITCH_TIMEOUT_MS, viewOf } from './hub-view';
 
 const HUB: ChoreoStackFrame = { scenarioGuid: 'a62b9d1c', scenarioCustomId: 'main' };
@@ -69,7 +69,7 @@ describe('HubViewState', () => {
     TestBed.configureTestingModule({
       providers: [
         HubViewState,
-        { provide: LeanScopeSessionService, useValue: { choreoStack: stack, pendingQuestion, error, submit } },
+        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit } } },
       ],
     });
   });
