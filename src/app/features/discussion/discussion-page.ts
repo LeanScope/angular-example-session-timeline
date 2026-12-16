@@ -187,10 +187,10 @@ export class DiscussionPage implements OnInit {
    */
   protected readonly hubPanel = computed(() => {
     if (!this.inHub()) return false;
-    // No recording on the page yet (none picked, or one still loading), or browsing with no
-    // pick on its way: no timeline and no sidebars, as they would have nothing to show. A
-    // recording shown is the page itself; the hub's tasks are its controls (▶, comments).
-    return !this.shownRecording() || (this.hub.view() === 'browse' && !this.hub.busy());
+    // No recording on the page (none picked, closed with "X", or still loading): no timeline
+    // and no sidebars, as they would have nothing to show. A recording shown is the page
+    // itself, whatever task the session runs; the hub's tasks are its controls (▶, comments).
+    return !this.shownRecording();
   });
   /** The user closed the recording with "X": the session's pick stays closed until they pick. */
   private readonly recordingClosed = signal(false);
