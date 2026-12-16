@@ -175,6 +175,42 @@ describe('HubViewState', () => {
     expect(hub.view()).toBe('browse');
   });
 
+  it('picks a recording from the hub: enters browse, then answers it once it asks', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(true));
+    expect(hub.canPick()).toBe(true);
+
+    expect(await hub.pickVia('rec-1')).toBe(true);
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-browse' });
+    expect(hub.pick()).toBe('rec-1');
+    expect(hub.busy()).toBe(true);
+
+    // Browse asks (its prefill is the old pick): the queued pick answers it.
+    stack.set([HUB, task('pick-recording')]);
+    pendingQuestion.set({
+      guid: 'browse-step',
+      fieldKeys: ['selectedRecording'],
+      required: ['selectedRecording'],
+      schema: { type: 'object', properties: { selectedRecording: { type: 'string' } } },
+      prefill: { selectedRecording: 'rec-old' },
+    });
+    TestBed.tick();
+    await Promise.resolve();
+    expect(submit).toHaveBeenLastCalledWith({ selectedRecording: 'rec-1' });
+    expect(hub.pick()).toBe('rec-1');
+  });
+
+  it('gives a queued pick up when browse never asks', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(true));
+    await hub.pickVia('rec-1');
+    vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 2);
+    expect(hub.pick()).toBeNull();
+    expect(hub.error()).toMatch(/nicht geantwortet/);
+  });
+
   it('never submits a disabled option', async () => {
     const hub = TestBed.inject(HubViewState);
     stack.set([HUB]);

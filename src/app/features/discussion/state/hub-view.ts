@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
 import type { ChoreoStackFrame } from '../../../leanscope/agent-server.types';
 import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
 import { DiscussionService } from './discussion.service';
@@ -71,6 +71,7 @@ export class HubViewState {
    */
   private readonly session: LeanScopeSessionService = inject(DiscussionService).session;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private queueTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The switch asked for; the next `choreo` frame resets it. */
   private readonly pending = linkedSignal<readonly ChoreoStackFrame[], HubView | null>({
@@ -103,6 +104,17 @@ export class HubViewState {
   readonly pick = computed(
     () => this.picked() || this.recordingAsked() || keptRecordingOf(this.session.steps()) || null,
   );
+  /**
+   * A recording picked in the hub, waiting for the browse task to ask for it (`pickVia`).
+   * Submitted as soon as it asks; given up when it does not ask in time.
+   */
+  private readonly queued = signal<string | null>(null);
+  /** A recording can be picked now: browse asks for one, or the hub offers browse. */
+  readonly canPick = computed(
+    () => this.recordingAsked() !== undefined || !!this.browseOption(),
+  );
+  /** Something is on its way: an answer, a switch, or a pick waiting for browse to ask. */
+  readonly busy = computed(() => !!this._submitting() || this.switching() || !!this.queued());
   /** The pending question is one this app answers itself (hub choice, recording, back). */
   readonly answersHere = computed(() => !!this.choice() || this.recordingAsked() !== undefined || this.canGoBack());
   private readonly _submitting = signal<string | null>(null);
@@ -113,7 +125,52 @@ export class HubViewState {
   readonly error = this._error.asReadonly();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.timer);
+      clearTimeout(this.queueTimer);
+    });
+    // A pick made in the hub is the browse task's answer: sent once that task asks for it.
+    effect(() => {
+      const guid = this.queued();
+      if (!guid || this.recordingAsked() === undefined || this._submitting()) return;
+      untracked(() => {
+        this.queued.set(null);
+        clearTimeout(this.queueTimer);
+        void this.pickRecording(guid);
+      });
+    });
+  }
+
+  /** The hub's enabled option that leads to the browse task, if it asks now. */
+  private browseOption(): HubOption | undefined {
+    return this.choice()?.options.find((o) => !o.disabled && viewHintOf(o) === 'browse');
+  }
+
+  /**
+   * Makes `guid` the session's recording from wherever the session is: answers browse right
+   * away when it asks, else enters browse through the hub and answers it there. The pick counts
+   * at once (`pick`); false when no way leads to browse now.
+   */
+  async pickVia(guid: string): Promise<boolean> {
+    if (this.recordingAsked() !== undefined) return this.pickRecording(guid);
+    const option = this.browseOption();
+    if (!option || this._submitting()) return false;
+    const before = this.picked();
+    this.picked.set(guid);
+    this.queued.set(guid);
+    clearTimeout(this.queueTimer);
+    this.queueTimer = setTimeout(() => {
+      if (this.queued() !== guid) return;
+      this.queued.set(null);
+      this.picked.set(before);
+      this._error.set('Die Aufnahmeauswahl hat nicht geantwortet. Bitte noch einmal wählen.');
+    }, SWITCH_TIMEOUT_MS * 2);
+    const entered = await this.choose(option);
+    if (!entered) {
+      this.queued.set(null);
+      this.picked.set(before);
+    }
+    return entered;
   }
 
   /**
@@ -131,7 +188,7 @@ export class HubViewState {
    * task first (the hub then asks). False when neither is possible right now.
    */
   async browse(): Promise<boolean> {
-    const option = this.choice()?.options.find((o) => !o.disabled && viewHintOf(o) === 'browse');
+    const option = this.browseOption();
     if (option) return this.choose(option);
     if (this.view() !== 'browse' && this.canGoBack()) return this.back();
     return false;
@@ -147,7 +204,7 @@ export class HubViewState {
   /** Answers the browse task with the recording `guid`; false when it asks for none. */
   async pickRecording(guid: string): Promise<boolean> {
     if (this.recordingAsked() === undefined || this._submitting()) return false;
-    const before = this.picked();
+    const before = this.picked() === guid ? null : this.picked();
     this.picked.set(guid);
     const taken = await this.answer(guid, { [RECORDING_FIELD]: guid }, null);
     if (!taken) this.picked.set(before);

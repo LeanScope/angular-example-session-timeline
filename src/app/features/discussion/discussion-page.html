@@ -140,35 +140,36 @@
     <!-- The hub session asks what to do, or for a recording, and nothing is shown yet: its
          question as tiles in the middle of the page, no timeline. -->
     @if (hubPanel()) {
-      <div class="hub-panel">
-        @if (hub.view() === 'browse') {
+      <div class="hub-panel" [attr.aria-busy]="hubBusy() ? 'true' : null" [class.busy]="!!hubBusy()">
+        @if (hubBusy(); as label) {
+          <app-busy-line [label]="label" />
+        }
+        @if (showRecordingTiles()) {
           <app-recording-tiles
             [recordings]="recordings()"
             [error]="recordingsError()"
             [current]="hub.pick()"
-            [busy]="hub.submitting()"
-            [disabled]="hub.recordingAsked() === undefined"
+            [busy]="hub.busy() ? hub.pick() : null"
+            [disabled]="!hub.canPick() || hub.busy()"
             (picked)="pickRecording($event)"
           />
-          @if (hub.canGoBack()) {
-            <button ds-button variant="ghost" type="button" [disabled]="!!hub.submitting()" (click)="hub.back()">
+          @if (hub.view() === 'browse' && hub.canGoBack()) {
+            <button ds-button variant="ghost" type="button" [disabled]="hub.busy()" (click)="hub.back()">
               <ds-icon name="back" /> Zurück zur Übersicht
             </button>
           }
         } @else if (hub.choice(); as choice) {
-          @if (shownRecording() || loadingRecording()) {
-            <p class="hub-recording">
-              <ds-icon name="report" /> <span>{{ recordingLabel() }}</span>
-            </p>
-          }
+          <p class="hub-recording">
+            <ds-icon name="report" /> <span>{{ recordingLabel() }}</span>
+          </p>
           <app-hub-switcher
             [choice]="choice"
             [submitting]="hub.submitting()"
             [error]="hub.error()"
             (picked)="hub.choose($event)"
           />
-        } @else {
-          <p class="hub-status" aria-live="polite">Einen Moment …</p>
+        } @else if (!hubBusy()) {
+          <app-busy-line />
         }
         @if (hub.error(); as error) {
           <p class="error" role="alert">{{ error }}</p>
@@ -176,6 +177,9 @@
       </div>
     } @else {
     <!-- The hub session around a recording shown: what to do next, or the way back. -->
+    @if (hubBusy(); as label) {
+      <app-busy-line [label]="label" [floating]="true" />
+    }
     @if (inHub()) {
       <div class="hub-bar">
         @if (hub.choice(); as choice) {
@@ -198,8 +202,6 @@
           @if (hub.error(); as error) {
             <span class="error" role="alert">{{ error }}</span>
           }
-        } @else if (hub.switching()) {
-          <span class="hub-status" aria-live="polite">Einen Moment …</span>
         }
       </div>
     }

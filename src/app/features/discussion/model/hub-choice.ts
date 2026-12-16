@@ -111,7 +111,7 @@ function valueFor(field: AnswerPropertySchema): unknown {
  * the next `choreo` frame says what really runs. `null` when the title gives no hint. Pure.
  */
 export function viewHintOf(option: Pick<HubOption, 'title'>): Exclude<HubView, 'hub'> | null {
-  const title = option.title.toLowerCase();
+  const title = option.title.normalize('NFC').toLowerCase();
   if (/abspiel|anhör|play|listen/.test(title)) return 'play';
   if (/kommentier|comment/.test(title)) return 'comment';
   if (/wähl|auswahl|aussuch|durchsuch|browse|pick|choose/.test(title)) return 'browse';

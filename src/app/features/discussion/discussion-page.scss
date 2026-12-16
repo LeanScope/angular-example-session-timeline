@@ -283,6 +283,12 @@
   color: var(--color-muted);
 }
 
+.hub-panel.busy app-hub-switcher,
+.hub-panel.busy app-recording-tiles {
+  opacity: 0.6;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
 // The hub session's question as tiles, in place of the stage.
 .hub-panel {
   display: grid;
@@ -321,11 +327,6 @@
     font-size: var(--text-sm);
     color: var(--color-danger, inherit);
   }
-}
-
-.hub-status {
-  font-size: var(--text-sm);
-  color: var(--color-muted);
 }
 
 // Player mode (PlayerService.open): the page covers the window in the dark theme

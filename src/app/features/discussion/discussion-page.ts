@@ -73,6 +73,7 @@ import { PlayerStrip } from './player/player-strip';
 import { SpeechQueue } from './player/speech-queue';
 import { HubSwitcher } from './ui/hub-switcher';
 import { RecordingTiles } from './ui/recording-tiles';
+import { BusyLine } from './ui/busy-line';
 
 /**
  * The Panelroom preview at zoom 1, roughly: its width, its height without the speech bubble, and
@@ -119,6 +120,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     RecordingPicker,
     HubSwitcher,
     RecordingTiles,
+    BusyLine,
   ],
   providers: [
     StudyStore,
@@ -187,8 +189,22 @@ export class DiscussionPage implements OnInit {
     const view = this.hub.view();
     return view === 'browse' || view === 'hub';
   });
-  /** "X" asked for another recording while a task ran: browse once the hub asks again. */
-  private readonly browseNext = signal(false);
+  /**
+   * The hub panel shows the recordings to pick from: browsing, or in the hub with no recording
+   * shown (none picked yet, or closed with "X"). Else it shows the hub's tasks.
+   */
+  protected readonly showRecordingTiles = computed(() => {
+    const view = this.hub.view();
+    return view === 'browse' || (view === 'hub' && !this.shownRecording() && !this.loadingRecording());
+  });
+  /** What the page waits for in the hub, said where it is rebuilt; `null` when idle. */
+  protected readonly hubBusy = computed(() => {
+    if (!this.inHub()) return null;
+    if (this.loadingRecording()) return 'Aufzeichnung wird geladen …';
+    if (this.hub.submitting() && this.hub.submitting() === this.hub.pick()) return 'Aufzeichnung wird übernommen …';
+    if (this.hub.busy()) return 'Einen Moment …';
+    return null;
+  });
   protected readonly resources = inject(RepositoryResourcesService);
   /** Runs a published query through the session (launched, or the adopted entry session). */
   private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
@@ -365,14 +381,6 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
-    // Leaving a task for another recording takes two answers: `back`, then the hub's browse.
-    effect(() => {
-      if (!this.browseNext() || !this.hub.choice()) return;
-      untracked(() => {
-        this.browseNext.set(false);
-        void this.hub.browse();
-      });
-    });
     // In the hub, the session's recording (picked here, prefilled, or kept from before a
     // resume) is the one shown. The address never drives which recording that is.
     effect(() => {
@@ -577,7 +585,7 @@ export class DiscussionPage implements OnInit {
   protected openRecordingPicker(): void {
     if (this.inHub()) {
       void this.loadRecordings();
-      void this.hub.browse();
+      this.clearRecording();
       return;
     }
     this.pickerOpen.set(true);
@@ -602,22 +610,13 @@ export class DiscussionPage implements OnInit {
     }
   }
 
-  /** Heads for the browse task: at once from the hub, through `back` from a task. */
-  private leaveForBrowse(): void {
-    const view = this.hub.view();
-    if (view === 'browse') return;
-    if (view !== 'hub' && !this.hub.choice()) this.browseNext.set(true);
-    void this.hub.browse();
-  }
-
   /**
    * Shows the recording picked. In the hub it answers the browse task too, and the session keeps
    * the pick (the address does not); elsewhere the URL keeps it.
    */
   protected async pickRecording(guid: string): Promise<void> {
     this.pickerOpen.set(false);
-    const inBrowse = this.inHub() && this.hub.recordingAsked() !== undefined;
-    if (inBrowse) void this.hub.pickRecording(guid);
+    if (this.inHub()) void this.hub.pickVia(guid);
     if (!(await this.showRecording(guid)) || this.inHub()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
@@ -638,9 +637,9 @@ export class DiscussionPage implements OnInit {
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
-    // In the hub, another recording is the browse task's: head there (the session keeps its
-    // pick until a new one is answered).
-    if (this.inHub()) this.leaveForBrowse();
+    // In the hub, closing it leaves play or comment; the hub then offers the recordings again.
+    // The session keeps its pick until another is answered.
+    if (this.inHub() && this.hub.view() !== 'hub' && this.hub.view() !== 'browse') void this.hub.back();
     // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
     if (!this.launch.address()) {
       void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
