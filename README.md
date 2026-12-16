@@ -107,30 +107,30 @@ handle (`inventory`, `tool_activity`, `tts_audio`, …). The full API is in the
 
 ### As a Custom Agentic Session App
 
-LeanScope classic installs an app as an **app resource** in a repository (name, entry choreo,
-session arguments such as a fixed `sessionScenarioGuid`) and shows one tile per app resource. A
-click starts the session on the agent server and opens
-`<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`. The contract for classic is in
+LeanScope classic installs an app as an **app resource** in a repository (entry choreo, session
+arguments such as `sessionScope = account` for one session per user) and shows one tile per app
+resource. A click launches the session on the agent server and opens the theme's `uiBaseUrl` with
+the app's address: `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The
+contract for classic is in
 [docs/apps-contract.md](docs/apps-contract.md), and hosting under one customer domain is in
 [docs/hosting-apps.md](docs/hosting-apps.md).
 
-What the app does with it (`src/app/leanscope/leanscope-launch.service.ts`):
+What the app does with it (`src/app/leanscope/app-address.ts`, `leanscope-launch.service.ts`,
+`app-launcher.service.ts`):
 
-- It takes `?sessionToken=` out of the address bar before the first navigation. The token stays in
-  this tab's sessionStorage, so a reload still works.
-- It reads `GET …/config` of that session for its repository, choreo and app resource.
-- Without a login, it runs the repository's published queries through the session's own route
-  (`…/queries/<guid>`) and starts side sessions (player, analysis) as siblings (`…/handoff`). With a
-  login, it runs the same published queries with the login as Bearer. See
-  [docs/apps-contract.md](docs/apps-contract.md).
+- It takes `sessionToken` out of the address bar before the first navigation. The token stays in
+  this tab's sessionStorage, bound to `repo/app`, so a reload still works.
+- It probes `GET …/config` of that session (repository, choreo, `app: { _guid, title }`). A token
+  whose session is gone (`404`/`410`) is forgotten and the app is launched again.
+- Without a token, the address launches the app for the signed-in user
+  (`POST /api/v1/apps/<app ref>/launch`, `overrides.choreo` from `choreo=`); with
+  `sessionScope = account` that resumes the user's own session. `resetSession=1` starts over.
+- It follows the session's `choreo` events (the hub's tasks) and `theme` events, and reads the
+  repository only through the session's routes. See [docs/apps-contract.md](docs/apps-contract.md).
 
 Opened directly, a deployed app (built without `LEANSCOPE_CHOREO_SCENARIO_GUID` and
-`LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists the app resources named `APP_NAME`
-in every repository the user reaches, and `/<repositoryId>/<_guid>` launches one
-(`POST /api/v1/apps/<_guid>/launch`).
-
-These routes are new in the agent server (its task `tasks/todo-custom-agentic-session-apps.md`).
-Until they are deployed, `/apps` says so, and the `run-choreo` way below still works.
+`LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists every app resource the user reaches,
+and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
 
 ### Through the `run-choreo` plugin
 
@@ -140,8 +140,8 @@ The agent server's `run-choreo` plugin can open this app instead of its own UI:
 2. Run `npm start`.
 3. Run the choreo from LeanScope Classic.
 
-The plugin creates the session itself and opens
-`http://localhost:4200/?sessionToken=<token>&theme=…&themeMode=follow`. The discussion page then
+The plugin creates the session itself and opens `http://localhost:4200/?sessionToken=<token>`.
+The discussion page then
 calls `session.attach(token)` instead of `start()` and opens the session's start gate. Attaching
 needs no login and no choreo guid: the session token authorizes every session route.
 The agent server must be the one in `environment.leanscope.agentServerUrl`; any other server
@@ -151,8 +151,8 @@ answers "does not know this session".
 
 The session's chat (the choreo's director, e.g. "Thomas") shows in the agent server's support
 widget: a small window over the app that can be collapsed, dragged and resized. It loads from
-`environment.leanscope.agentUiUrl`; leave that empty for no widget. It takes the theme LeanScope
-opened the app with (`?theme=`), and while the session asks for an input, the minimized widget
+`environment.leanscope.agentUiUrl`; leave that empty for no widget. It wears the session's theme,
+and while the session asks for an input, the parked widget (minimized, or with its quick message)
 sits next to the place where it is answered. What the agent server still has to add for the widget
 is in [docs/agent-server-widget-plan.md](docs/agent-server-widget-plan.md).
 
@@ -191,9 +191,10 @@ A recorded discussion does not need a `.vtt`: the recording switch in the middle
 (and ⋮ → **Aufzeichnung aus LeanScope öffnen …** on the timeline) lists the **released** recordings
 and shows the one you pick (`?recording=<scenario guid>` in the URL); ✕ next to it closes it.
 
-- **Which are released:** the entry choreo's 🍱 Inventory keeps them under `availableSessions`; its
-  session sends them in its first `inventory` event (`model/released-recordings.ts`). No session,
-  no answer yet, or an empty list means nothing is released: the list stays empty.
+- **Which are released:** the published query with key `released-recordings`, run with `{}` through
+  the session (`model/released-recordings.ts`). The server fills its variable from the choreo's
+  🍱 Inventory (`availableSessions`); an empty answer means nothing is released yet. In the hub, the
+  released recordings are the page's tiles until one is picked.
 - **How one is read:** with five published queries, always through a session (reads are
   session-scoped): the one LeanScope launched the app with or, signed in, the entry choreo's
   session the app creates on load. First the steps and the scenario, then the steps' relationships
@@ -231,12 +232,15 @@ A recording whose steps have several starting points is damaged (e.g. written by
 version of its source conversation): it shows an error instead of a guessed order. A `.vtt`
 (drop, import, the bundled demos) still works as before.
 
-## Coming back: player and analysis
+## Playing and commenting a recording
 
-Playing a recording back in the personas' voices and the "Analyse" tab were removed in 0.16.0: they
-each needed a choreo guid in `.env`. They return as handoff sessions
-(`POST {controllerUrl}/handoff`) of the entry session; see
-`docs/proposal-session-scoped-app-reads.md`. Until then the Play button only starts a discussion.
+- **Play** (▶): the app's own session speaks each turn in its persona's voice
+  (`POST {controllerUrl}/speak`, `features/discussion/player/`). No second choreo is needed.
+- **Comment:** in the hub, each phrase on the timeline has a 🗨 button. Its comments are read when
+  it opens, and written and deleted through `…/steps/<step>/comments` on the session token
+  (`state/comment.service.ts`). They are stored in the recording's repository.
+
+The "Analyse" tab removed in 0.16.0 has not come back.
 
 ## Scripts
 

@@ -1,5 +1,39 @@
 # Release notes
 
+## 0.17.0 — 2026-12-16
+
+The recordings app as **one hub session per user**, on the agent server's apps contract 0.200.0
+(`docs/apps-contract.md`). Breaking for anyone who links to the old app paths.
+
+- **New app address.** `?repo=<id>&app=<app ref>&choreo=<running choreo ref>` replaces the path
+  `/<repositoryId>/<appGuid>` (old paths fall back to `/`). A ref is a `customId` or a `_guid`.
+  `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows the scheme.
+  `sessionToken` leaves the address bar at once and stays in the tab's sessionStorage, bound to
+  `repo/app`.
+- **Launch and resume.** The address without a token launches the app for the signed-in user
+  (`POST /api/v1/apps/:appRef/launch`, `overrides.choreo` from `choreo=`); an app with
+  `sessionScope = account` brings back the same session every time. A token whose session is gone
+  (`404`/`410` on `/config`) is forgotten and the app launched again. `resetSession=1` starts
+  over. Launch errors (`unknown-app`, `not-offered-by-entry`, `ambiguous-ref`,
+  `api-keys-required`) are shown as such. `/apps` lists every app the login reaches
+  (`GET /apps?name=` answers 400 now).
+- **The hub.** The session's `choreo` events say which task runs (pick, play, comment, or the hub
+  itself); the page follows them and keeps `choreo=` in step. The app's controls answer the hub
+  in the background: picking a recording, ▶ and commenting move the session to that task.
+  Without a recording, the page shows the released recordings as tiles; a recording shown is the
+  page, whatever task runs.
+- **Released recordings** come from the published query `released-recordings` instead of the
+  `inventory` event.
+- **Playback is back** (▶): the app's own session speaks each turn in its persona's voice
+  (`POST {controllerUrl}/speak`). No player choreo, no `/handoff`: `startSibling()` is gone.
+- **Comments.** Each phrase on the timeline has a 🗨 button: read, write (1–4000 characters) and
+  delete comments through `…/steps/<step>/comments`, stored in the recording's repository. Not
+  allowed to write: "Melde dich an, um zu kommentieren."
+- **Theme from the session**, not the URL: `GET …/theme` and `theme` events, also for the
+  support widget. The `theme` / `themeMode` parameters are gone.
+- **Support widget:** with a quick message (`hint`) it stays at its anchor like when minimized.
+- **Stale session reads** are retried twice; then a banner offers to restart the session.
+
 ## 0.16.0 — 2026-12-13
 
 - **Session-scoped reads, no query guids in `.env`.** The app reads the repository only through a

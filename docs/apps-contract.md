@@ -5,8 +5,9 @@ customer's own domain, for example `https://mindline.centigrade.de/group-discuss
 classic installs an app as a resource in a repository, shows one tile per installed app on its
 home screen, and opens the app with a running session. No login token ever goes into a URL.
 
-The agent server implements the routes below (task: `tasks/todo-custom-agentic-session-apps.md`
-in leanscope-agent-server). This repository is the first app built on them.
+This app implements the contract of **agent server 0.200.0**. The server's own description:
+`leanscope-agent-server/docs/apps.md`, `docs/clean-app-urls.md`, `docs/recordings-app-hub-flow.md`
+and `docs/step-comments.md`.
 
 ## 1. Install an app: an app resource
 
@@ -16,124 +17,145 @@ deleting the resource uninstalls the app.
 
 | Parameter | Required | Meaning |
 |---|---|---|
-| `name` | yes | The app, e.g. `group-discussion`: the first segment of its URL path. Lowercase letters, digits, dashes. |
 | `choreoScenarioGuid` | yes | The entry choreo. |
-| `sessionScenarioGuid` | no | A fixed session to join or resume, so the app keeps its history between launches. |
-| `sessionRepositoryId` | no | The repository of that session. Default: the app resource's repository. |
-| `initialInput.<facetKey>` | no | One value per input of the entry choreo (its root facets, by field key). |
+| `sessionScenarioGuid` | no | A fixed session to join or resume. |
+| `sessionRepositoryId` | no | Where the session is recorded. Default: the app resource's repository. |
+| `sessionScope` | no | `fresh` (default) or `account`: one session per user, resumed on every launch. |
+| `sessionIdleTimeoutInMinutes` | no | Ends the session this long after the latest launch; the next launch resumes it. |
 | `openIn` | no | `tab` (default) or `embedded`: how classic opens the app. |
 
-The tile shows the resource's own `line` (title), `description` and image.
+The tile shows the resource's own `line` (title), `description` and image. An app is addressed by
+its **ref**: its `customId` when it has one, else its `_guid`. A `name` parameter from before
+0.199.0 is ignored.
 
 Everything else stays where it already is. Do not copy it onto the app resource:
 
-- **The URL** is the entry choreo's Theme parameter `uiBaseUrl` (e.g.
-  `https://mindline.centigrade.de/`). The agent server adds `<name>/<repositoryId>/<_guid>`. A
+- **The page** is the entry choreo's Theme parameter `uiBaseUrl` (e.g.
+  `https://mindline.centigrade.de/group-discussion/`), used verbatim: no path is appended. A
   choreo without a theme opens in the agent server's own UI.
+- **The theme** the page wears comes from the session (§5), never from the URL.
 - **Session behaviour** (`autoStart`, …) is the entry choreo's Config resource.
 
-Two app resources may name the same choreo with different parameters, e.g. two fixed sessions of
-one group discussion. Each is its own tile.
+## 2. The address
 
-## 2. List the apps: `GET /api/v1/apps`
-
-```
-GET https://<agent server>/api/v1/apps?repositoryId=2449
-Authorization: Bearer <the user's LeanScope login>
-```
-
-Query parameters, both optional:
-- `repositoryId`: one repository. Without it, every repository the login reaches.
-- `name`: only apps of this name. A deployed app uses this to find its own resources.
-
-```json
-{
-  "apps": [
-    {
-      "_guid": "6f1c…",
-      "name": "group-discussion",
-      "title": "Gruppendiskussion Stadtwerke",
-      "description": "…",
-      "imageUrl": "https://…",
-      "openIn": "tab",
-      "repositoryId": 2449,
-      "repositoryName": "Mindline Stadtwerke"
-    }
-  ]
-}
-```
-
-`_guid` is the app resource's `_guid`. The session parameters are not listed.
-
-## 3. Open an app: `POST /api/v1/apps/<_guid>/launch`
+The server opens the app at its page, with the app's address as query parameters:
 
 ```
-POST https://<agent server>/api/v1/apps/6f1c…/launch
-Authorization: Bearer <the user's LeanScope login>
-Content-Type: application/json
-
-{ "repositoryId": 2449 }
+<uiBaseUrl>?repo=2449&app=<app ref>&choreo=<running choreo ref>&sessionToken=…
 ```
 
-The agent server reads the app resource, starts (or joins) its session on its own LLM keys, and
-answers:
+- `choreo` names the choreo the session runs (the entry, or the task it continued into). The app
+  rewrites it with `history.replaceState` on every `choreo` event (§5); it never navigates.
+- With hash routing the parameters sit before the `#`: the app reads `location.search`.
+- **The token is no part of the address.** The app takes `sessionToken` off the address bar on
+  arrival and keeps it in this tab's `sessionStorage`, bound to `repo/app`. A token is never
+  reused for another app and never kept in `localStorage`: resuming is the server's job (§3).
+- **Without a token the URL is the app's address**: opened by a signed-in user, it launches the
+  app (§3); not signed in, it leads to the login and back.
+- `resetSession=1` deletes the user's own session of the app before the launch (start over).
 
-```json
-{
-  "sessionToken": "…",
-  "controllerUrl": "https://<agent server>/api/v1/sessions/…",
-  "url": "https://<agent server>/api/v1/sessions/…/launch",
-  "openIn": "tab",
-  "joined": false
-}
-```
+The one place that knows this scheme: `src/app/leanscope/app-address.ts`.
 
-Open `url` in a new tab (`openIn: tab`) or in an iframe (`openIn: embedded`). It is the agent
-server's launch page: it forwards to
-`<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…&theme=…&themeMode=follow`, or to the
-agent server's own UI when the app does not answer. Classic never builds the app URL itself.
+## 3. List, launch, reset
 
-The optional `overrides` can only change `sessionScenarioGuid` and `initialInput`:
-`{ "repositoryId": 2449, "overrides": { "initialInput": { "topic": "Tarife" } } }`.
+All three take the user's LeanScope login as Bearer.
 
-**Why no login token travels.** Only the session token is in the URL. The session is the
-capability: every read and every sibling session runs on that token. The app removes the token
-from the address bar as soon as it loads.
+| Call | Answer |
+|---|---|
+| `GET /api/v1/apps[?repositoryId=]` | `{ apps: [{ _guid, title, description, imageUrl, openIn, repositoryId, repositoryName }] }`. The `name` filter is retired (`400`). |
+| `POST /api/v1/apps/:appRef/launch` `{ repositoryId, overrides?: { choreo } }` | `{ sessionToken, controllerUrl, url, openIn, joined }` |
+| `DELETE /api/v1/apps/:appRef/session?repositoryId=` | `{ sessionScenarioGuid, deleted }` |
 
-### What the app does with the session token
+**Launch.** `appRef` comes straight from `app=`, so no lookup is needed. `overrides.choreo` (from
+`choreo=`) enters a task the entry choreo offers; leave `overrides` out when the URL names none.
+The app then leaves for `url` (`location.replace`), which brings the token back to attach. Classic
+never builds the app URL itself.
 
-Agent server 0.191.0 on (contract: `leanscope-agent-server/docs/apps.md`):
+| Error | Meaning |
+|---|---|
+| `404 unknown-app` | No app with that ref in the repository. |
+| `400 not-offered-by-entry` | The entry choreo does not offer `overrides.choreo` as a task. |
+| `409 ambiguous-ref` | Two of the app's choreos share that customId. |
+| `422 api-keys-required` | A repository access token without `apiKeys`. |
+
+**Resume.** With `sessionScope = account`, a login always gets the same session back: created on
+the first launch, joined or resumed afterwards. A resumed session continues in its last task and
+wins over `overrides.choreo`: the app shows what the `choreo` event says, never what the URL asked
+for. The app does not branch on `joined`.
+
+**Dead token.** A stored token can outlive its session. Before reusing one, the app probes
+`GET {controllerUrl}/config`: `404` or `410` → forget the token and launch again; anything else
+counts as live.
+
+**Reset** errors: `409 not-account-scoped`, `403 no-account-session`, `502 reset-incomplete`.
+
+**Why no login token travels.** Only the session token is in the URL, and only until the page
+reads it. The session is the capability: every read and every comment runs on that token.
+
+## 4. What the app does with the session token
 
 | Call | What for |
 |---|---|
-| `GET {controllerUrl}/config` | Repository, entry choreo, and `app: { _guid, name }` after an app launch |
-| `GET {controllerUrl}/events` | The first `inventory` event (replayed to late subscribers) carries what the choreo's 🍱 Inventory keeps, e.g. the released recordings (`availableSessions`) |
+| `GET {controllerUrl}/config` | Repository, entry choreo, and `app: { _guid, title }` after an app launch |
+| `GET {controllerUrl}/events` | SSE: `step`, `gate`, `choreo`, `theme`, `session_ending`, … |
+| `GET {controllerUrl}/theme` | The theme the session is bound to, read once on attach |
 | `GET {controllerUrl}/choreo/resources` | What this session may read: `{ guid, name, key, types }` |
-| `POST {controllerUrl}/queries/{queryResourceGuid}` | Runs a **published** Query resource that the choreo links (a query bundle counts). Body `{ variables }` and nothing else: no document, no `repositoryId`. The Query decides which repository it reads |
-| `POST {controllerUrl}/handoff` | A sibling session `{ targetScenarioGuid, initialStateId?, sessionScenarioGuid?, initialInput? }`: same repository, credential and API keys. Without `initialStateId` it starts at the target's entry step |
+| `POST {controllerUrl}/queries/{queryResourceGuid}` | Runs a **published** Query resource that the choreo links (a query bundle counts). Body `{ variables }` and nothing else |
+| `POST` / `DELETE {controllerUrl}/speak` | Speaks a step of a recording in its persona's voice, in any session state |
+| `GET` / `POST {controllerUrl}/steps/:stepGuid/comments`, `DELETE …/comments/:commentGuid` | Comments on a step of a recording (§6) |
 
 Anything the choreo does not link answers 403 `resource-not-linked`; an ended session answers 404.
-Stimulus images need no route: a resource's `image_.fullSizePublicUrl` is public.
+Stimulus images need no route: a resource's `image_.fullSizePublicUrl` is public. The app does not
+use `POST {controllerUrl}/handoff`: a hub enters its tasks inside the one session (§5).
 
 **Reads are session-scoped.** The app reads the repository only through these routes, never with
 the login. Signed in (no session launched), it creates the entry choreo's session on load and reads
 through that one (`LeanScopeLaunch.adopt()`). It finds the queries it runs by their `key` in
 `GET {controllerUrl}/choreo/resources` (the `key` parameter ❓Repository Query declares, set on each
-query's `IS` edge), so no query guid is a build setting: one build runs in every repository whose entry choreo links queries
-with these keys. Keys and queries: "Recordings from the repository" in `README.md`. There is no
-choreo-scoped listing route (e.g. `/api/v1/choreos/<guid>/resources`), and an app must not ask for
-one: the session path is the only way to a choreo's resources. Why the Bearer
-read route `/api/v1/queries/<guid>?repositoryId=` is not for apps:
-[proposal-session-scoped-app-reads.md](proposal-session-scoped-app-reads.md).
+query's `IS` edge), so no query guid is a build setting. Keys and queries: "Recordings from the
+repository" in `README.md`. Why the Bearer read route `/api/v1/queries/<guid>?repositoryId=` is not
+for apps: [proposal-session-scoped-app-reads.md](proposal-session-scoped-app-reads.md).
 
-## 4. Frames
+**Released recordings** come from the published query with key `released-recordings`, run with
+`{}`: the server sets its variable from the choreo's 🍱 Inventory. Not from the `inventory` event.
+
+## 5. A hub: one session, several tasks
+
+A hub choreo asks "what do you want to do?" and enters each task (an epic) inside the same
+session: same token, same event stream.
+
+- **`choreo` event** `{ stack: [{ scenarioGuid, scenarioCustomId?, … }] }`: root first, the
+  running choreo last, the whole stack every time, replayed on connect. The app derives its view
+  from the last frame (`features/discussion/state/hub-view.ts`) and writes `choreo=`.
+- **Switching = answering the hub.** The hub's pending question offers its tasks as `oneOf[]`
+  `{ const, title, description, disabled }`, read from the schema every time. A `disabled` option
+  is never submitted. Leaving a task answers its `back` facet. A switch takes 4–6 s, so the app
+  shows the target at once and reconciles on the next `choreo` event.
+- **`theme` event**: the page wears the session's theme (`BrandService`); the support widget
+  reads its theme from the session as well.
+
+## 6. Comments
+
+`POST {controllerUrl}/steps/:stepGuid/comments` `{ "text": "…" }` (1–4000 characters) answers
+`201 { guid, stepGuid, text, status, createdAt }`; `GET` lists them oldest first; `DELETE
+…/comments/:commentGuid` answers `204`. They are stored in the recording's repository as one
+`step —REFERENCES→ 🗒️ Comment` relationship per comment.
+
+| Error | The app says |
+|---|---|
+| `403 no-write-credential` | "Melde dich an, um zu kommentieren." |
+| `422 not-a-recording` | The phrase belongs to no recording. |
+| `404 step-not-found` / `comment-not-found` | The phrase is gone / the comment is dropped from the list. |
+| anything else | Status and the server's message, inline. |
+
+## 7. Frames
 
 The app sends `Content-Security-Policy: frame-ancestors 'self' https://*.leanscope.ai`. Tell the
 app's team when classic is served from another origin.
 
-## 5. Without classic
+## 8. Without classic
 
-The same app works on its own: `https://mindline.centigrade.de/group-discussion/` asks the user to
-sign in with their LeanScope account, then lists the app resources named `group-discussion` in all
-repositories they reach (`GET /api/v1/apps?name=group-discussion`), and launches the one picked
-(`POST …/launch`). `…/group-discussion/<repositoryId>/<_guid>` opens one directly after login.
+The same app works on its own: its page asks the user to sign in with their LeanScope account.
+`/apps` lists every app resource the login reaches (`GET /api/v1/apps`) and opens the one picked
+at `?repo=<id>&app=<_guid>`, which launches it. An address with `repo` and `app` opens one
+directly after login.

@@ -80,13 +80,17 @@ you're on.
 
 ## Launch from LeanScope classic
 
-An app is installed in a repository as an **app resource** ("Custom Agentic Session App": `name`
-= `APP_NAME`, entry choreo, session arguments). LeanScope classic starts its session and opens
-`<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`; opened directly, the app lists the app
-resources at `/apps` after login. `LeanScopeLaunch` (`src/app/leanscope/`) knows which way the app
-was opened and which repository and choreo follow from it; read the repository through
-`RepositoryResourcesService` and start sessions through `LeanScopeSessionService`, so both ways
-keep working. Contract: `docs/apps-contract.md`; hosting: `docs/hosting-apps.md`.
+An app is installed in a repository as an **app resource** ("Custom Agentic Session App": entry
+choreo, session arguments such as `sessionScope = account`). LeanScope classic launches its session
+and opens the theme's `uiBaseUrl` with the app's address,
+`?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The same address without a
+token launches the app for the signed-in user; opened directly, the app lists the app resources at
+`/apps` after login. `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows
+this URL scheme; `LeanScopeLaunch` knows which way the app was opened and which repository and
+choreo follow from it. Read the repository through `RepositoryResourcesService` and drive the
+session through `LeanScopeSessionService`, so every way keeps working. A hub choreo enters its
+tasks inside the one session: follow `choreoStack`, never start a second session for a task.
+Contract: `docs/apps-contract.md`; hosting: `docs/hosting-apps.md`.
 
 ## Angular conventions
 
@@ -108,13 +112,16 @@ for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
 | Call | What it does |
 |---|---|
 | `POST /api/v1/sessions` (Bearer: the user's login, plus `choreoRepositoryId`) | Creates a session → `sessionToken`, `controllerUrl`, `uiUrl` |
+| `POST /api/v1/apps/{app ref}/launch` (Bearer: the user's login) | Launches (or resumes) an app's session → `sessionToken`, `controllerUrl`, `url` |
 | `GET {controllerUrl}/history` | The steps recorded before the app connected |
-| `GET {controllerUrl}/events` | SSE stream: `step`, `gate`, `session_ending`, `error`, … |
+| `GET {controllerUrl}/events` | SSE stream: `step`, `gate`, `choreo` (the running choreo stack), `theme`, `session_ending`, `error`, … |
 | `GET {controllerUrl}/steps/pending` | What the session asks right now, with a JSON Schema |
 | `POST {controllerUrl}/submit` | Answers the pending question with JSON matching that schema |
 | `GET {controllerUrl}/choreo/resources` | What the session may read: `{ guid, name, key, types }`. Find a query by its `key`, never by a guid in `.env` |
 | `POST {controllerUrl}/queries/{guid}` | Runs a published Query resource the choreo links, body `{ variables }` (no ad-hoc documents) |
-| `POST {controllerUrl}/handoff` | A sibling session `{ targetScenarioGuid }` on the same credential |
+| `GET {controllerUrl}/theme` | The theme the session is bound to (then `theme` frames on `/events`) |
+| `POST` / `DELETE {controllerUrl}/speak` | Speaks a step of a recording in its persona's voice |
+| `GET` / `POST {controllerUrl}/steps/{step}/comments`, `DELETE …/comments/{comment}` | Comments on a step of a recording |
 
-Only `POST /api/v1/sessions` needs the login. The session routes are authorized by the
+Only `POST /api/v1/sessions` and the `/api/v1/apps` routes need the login. The session routes are authorized by the
 `sessionToken` in the URL.
