@@ -437,7 +437,8 @@ export class DiscussionPage implements OnInit {
       }
       this.widget.show(session.sessionToken);
     });
-    // The minimized widget sits next to the place where the current question is answered.
+    // The parked widget (minimized, or with a quick message) sits next to the place where the
+    // current question is answered.
     effect((onCleanup) => {
       const place = this.ui.askedPlace();
       if (!place) return this.widget.anchorTo(null);
