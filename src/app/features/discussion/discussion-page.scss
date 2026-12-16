@@ -262,6 +262,27 @@
   }
 }
 
+// The hub session's question as tiles, in place of the stage (nothing shown yet, or browsing).
+.hub-panel {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-4);
+  padding: var(--space-6) var(--space-5);
+  overflow: auto;
+
+  app-recording-tiles,
+  app-hub-switcher {
+    justify-self: stretch;
+  }
+
+  .error {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-danger, inherit);
+  }
+}
+
 // The hub session's question (what to do next), or the way back to it, above the stage.
 .hub-bar {
   display: flex;

@@ -46,6 +46,26 @@ export function recordingAskedBy(question: PendingQuestion | null | undefined): 
   return null;
 }
 
+/**
+ * The recording the session picked last: the latest human answer (`line`, JSON) that carries
+ * `selectedRecording`. It survives a resume, as the history replays it. `null` for none. Pure.
+ */
+export function keptRecordingOf(
+  steps: readonly { actorSymbolRef?: string | null; line?: string | null }[],
+): string | null {
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const { actorSymbolRef, line } = steps[i] ?? {};
+    if (actorSymbolRef !== 'human' || !line?.trim().startsWith('{')) continue;
+    try {
+      const value = (JSON.parse(line) as Record<string, unknown> | null)?.[RECORDING_FIELD];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    } catch {
+      // Not JSON after all: no answer of the browse task.
+    }
+  }
+  return null;
+}
+
 /** The hub's choice when `question` is one, else `null`. Pure. */
 export function hubChoiceOf(question: PendingQuestion | null | undefined): HubChoice | null {
   const field = question?.schema?.properties?.[HUB_CHOICE_FIELD];

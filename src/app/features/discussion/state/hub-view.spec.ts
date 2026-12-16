@@ -58,6 +58,7 @@ describe('HubViewState', () => {
   const stack = signal<readonly ChoreoStackFrame[]>([]);
   const pendingQuestion = signal<PendingQuestion | null>(null);
   const error = signal<string | null>(null);
+  const steps = signal<{ actorSymbolRef: string | null; line: string }[]>([]);
   const submit = vi.fn(async (_answer: Record<string, unknown>) => true);
 
   beforeEach(() => {
@@ -65,11 +66,12 @@ describe('HubViewState', () => {
     stack.set([]);
     pendingQuestion.set(null);
     error.set(null);
+    steps.set([]);
     submit.mockReset().mockResolvedValue(true);
     TestBed.configureTestingModule({
       providers: [
         HubViewState,
-        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit } } },
+        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit, steps } } },
       ],
     });
   });
@@ -141,6 +143,36 @@ describe('HubViewState', () => {
     expect(hub.recordingAsked()).toBe('rec-0');
     expect(await hub.pickRecording('rec-1')).toBe(true);
     expect(submit).toHaveBeenCalledWith({ selectedRecording: 'rec-1' });
+  });
+
+  it('knows the session’s recording: picked here, else asked, else kept in its steps', async () => {
+    const hub = TestBed.inject(HubViewState);
+    expect(hub.pick()).toBeNull();
+    steps.set([{ actorSymbolRef: 'human', line: '{"selectedRecording":"rec-kept"}' }]);
+    expect(hub.pick()).toBe('rec-kept');
+
+    pendingQuestion.set({
+      guid: 'browse-step',
+      fieldKeys: ['selectedRecording'],
+      required: ['selectedRecording'],
+      schema: { type: 'object', properties: { selectedRecording: { type: 'string' } } },
+      prefill: { selectedRecording: 'rec-asked' },
+    });
+    expect(hub.pick()).toBe('rec-asked');
+    expect(hub.answersHere()).toBe(true);
+
+    await hub.pickRecording('rec-new');
+    pendingQuestion.set(null);
+    expect(hub.pick()).toBe('rec-new');
+  });
+
+  it('heads for browse through the hub option that leads there', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(true));
+    expect(await hub.browse()).toBe(true);
+    expect(submit).toHaveBeenCalledWith({ selectedNeed: 'need-browse' });
+    expect(hub.view()).toBe('browse');
   });
 
   it('never submits a disabled option', async () => {

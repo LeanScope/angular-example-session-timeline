@@ -1,5 +1,5 @@
 import type { PendingQuestion } from '../../../leanscope/agent-server.types';
-import { backAnswerOf, hubChoiceOf, recordingAskedBy, viewHintOf } from './hub-choice';
+import { backAnswerOf, hubChoiceOf, keptRecordingOf, recordingAskedBy, viewHintOf } from './hub-choice';
 
 /** The hub's question as the agent server asks it (`need-choice-schema.ts`), play and comment still gated. */
 function hubQuestion(gated = true): PendingQuestion {
@@ -97,5 +97,25 @@ describe('recordingAskedBy', () => {
     expect(recordingAskedBy(asking())).toBeNull();
     expect(recordingAskedBy({ guid: 'x', fieldKeys: [], required: [], schema: { type: 'object', properties: {} } })).toBeUndefined();
     expect(recordingAskedBy(null)).toBeUndefined();
+  });
+});
+
+describe('keptRecordingOf', () => {
+  it('is the last human answer that carries selectedRecording', () => {
+    expect(
+      keptRecordingOf([
+        { actorSymbolRef: 'human', line: '{"selectedRecording":"rec-1"}' },
+        { actorSymbolRef: 'agent', line: '{"selectedRecording":"not-an-answer"}' },
+        { actorSymbolRef: 'human', line: '{"selectedNeed":"need-play"}' },
+        { actorSymbolRef: 'human', line: '{"selectedRecording":" rec-2 "}' },
+        { actorSymbolRef: 'human', line: 'Zurück zur Übersicht' },
+        { actorSymbolRef: 'human', line: '{broken' },
+      ]),
+    ).toBe('rec-2');
+  });
+
+  it('is null without one', () => {
+    expect(keptRecordingOf([])).toBeNull();
+    expect(keptRecordingOf([{ actorSymbolRef: 'human', line: '{"selectedRecording":""}' }])).toBeNull();
   });
 });

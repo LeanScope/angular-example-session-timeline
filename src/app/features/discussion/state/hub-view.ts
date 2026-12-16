@@ -7,6 +7,7 @@ import {
   RECORDING_FIELD,
   backAnswerOf,
   hubChoiceOf,
+  keptRecordingOf,
   recordingAskedBy,
   viewHintOf,
   type HubOption,
@@ -93,6 +94,17 @@ export class HubViewState {
    * while nothing asks for one.
    */
   readonly recordingAsked = computed(() => recordingAskedBy(this.session.pendingQuestion()));
+  /** The recording picked in this page, until the session has it (or refused it). */
+  private readonly picked = signal<string | null>(null);
+  /**
+   * The session's recording: picked here, else asked with a prefill, else the last answer in
+   * the session's steps (a resumed session keeps it). `null`: none yet.
+   */
+  readonly pick = computed(
+    () => this.picked() || this.recordingAsked() || keptRecordingOf(this.session.steps()) || null,
+  );
+  /** The pending question is one this app answers itself (hub choice, recording, back). */
+  readonly answersHere = computed(() => !!this.choice() || this.recordingAsked() !== undefined || this.canGoBack());
   private readonly _submitting = signal<string | null>(null);
   /** The option (`selectedNeed`), or `back`, being submitted. */
   readonly submitting = this._submitting.asReadonly();
@@ -114,6 +126,17 @@ export class HubViewState {
     return this.answer(option.value, { [HUB_CHOICE_FIELD]: option.value }, hint);
   }
 
+  /**
+   * Heads for the browse task: picks the hub's option that leads there, or leaves the running
+   * task first (the hub then asks). False when neither is possible right now.
+   */
+  async browse(): Promise<boolean> {
+    const option = this.choice()?.options.find((o) => !o.disabled && viewHintOf(o) === 'browse');
+    if (option) return this.choose(option);
+    if (this.view() !== 'browse' && this.canGoBack()) return this.back();
+    return false;
+  }
+
   /** Leaves the running task for the hub, by answering its `back` facet. */
   async back(): Promise<boolean> {
     const answer = backAnswerOf(this.session.pendingQuestion());
@@ -124,7 +147,11 @@ export class HubViewState {
   /** Answers the browse task with the recording `guid`; false when it asks for none. */
   async pickRecording(guid: string): Promise<boolean> {
     if (this.recordingAsked() === undefined || this._submitting()) return false;
-    return this.answer('recording', { [RECORDING_FIELD]: guid }, null);
+    const before = this.picked();
+    this.picked.set(guid);
+    const taken = await this.answer(guid, { [RECORDING_FIELD]: guid }, null);
+    if (!taken) this.picked.set(before);
+    return taken;
   }
 
   private async answer(what: string, value: Record<string, unknown>, hint: HubView | null): Promise<boolean> {

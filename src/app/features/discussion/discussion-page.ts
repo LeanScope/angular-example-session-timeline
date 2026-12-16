@@ -72,6 +72,7 @@ import { PlayerService } from './player/player.service';
 import { PlayerStrip } from './player/player-strip';
 import { SpeechQueue } from './player/speech-queue';
 import { HubSwitcher } from './ui/hub-switcher';
+import { RecordingTiles } from './ui/recording-tiles';
 
 /**
  * The Panelroom preview at zoom 1, roughly: its width, its height without the speech bubble, and
@@ -117,6 +118,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     QuestionSidebar,
     RecordingPicker,
     HubSwitcher,
+    RecordingTiles,
   ],
   providers: [
     StudyStore,
@@ -175,6 +177,15 @@ export class DiscussionPage implements OnInit {
    * its tasks runs (a `choreo` frame came). A choreo running alone sends such frames too.
    */
   protected readonly inHub = computed(() => !this.isDemo() && !!this.launch.address() && this.hub.view() !== null);
+  /**
+   * In the hub, the middle of the page is the session's question as tiles, with no timeline:
+   * the recordings while browsing, the tasks while the hub asks and nothing is shown yet.
+   */
+  protected readonly hubPanel = computed(() => {
+    if (!this.inHub()) return false;
+    const view = this.hub.view();
+    return view === 'browse' || (view === 'hub' && !this.shownRecording() && !this.loadingRecording());
+  });
   protected readonly resources = inject(RepositoryResourcesService);
   /** Runs a published query through the session (launched, or the adopted entry session). */
   private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
@@ -351,14 +362,13 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
-    // In the hub, the browse task asks for a recording: the list opens, and the one picked so
-    // far (its prefill) is shown. The address never drives which recording that is.
+    // In the hub, the session's recording (picked here, prefilled, or kept from before a
+    // resume) is the one shown. The address never drives which recording that is.
     effect(() => {
-      const asked = this.hub.recordingAsked();
-      if (!this.inHub() || asked === undefined) return;
+      const pick = this.hub.pick();
+      if (!this.inHub() || !pick) return;
       untracked(() => {
-        if (asked && asked !== this.shownRecording() && asked !== this.loadingRecording()) void this.showRecording(asked);
-        if (!this.pickerOpen()) this.openRecordingPicker();
+        if (pick !== this.shownRecording() && pick !== this.loadingRecording()) void this.showRecording(pick);
       });
     });
     inject(DestroyRef).onDestroy(() => {
@@ -371,7 +381,8 @@ export class DiscussionPage implements OnInit {
       const session = this.discussion.session.session();
       // A prepared session (created only to read what it sends first) has nothing to say yet.
       // A recording shown has no chat of its own, unless the hub session shows it and still talks.
-      const quiet = this.recorded() && !this.inHub();
+      // In the hub, the app answers the hub's choice, the recording and `back` itself.
+      const quiet = this.inHub() ? this.hub.answersHere() : this.recorded();
       if (!session?.sessionToken || quiet || this.player.open() || this.discussion.prepared()) {
         return this.widget.hide();
       }
@@ -551,8 +562,13 @@ export class DiscussionPage implements OnInit {
     input.click();
   }
 
-  /** Opens the list of the repository's recordings, read anew. */
+  /** Opens the list of the repository's recordings, read anew; in the hub, heads for browse. */
   protected openRecordingPicker(): void {
+    if (this.inHub()) {
+      void this.loadRecordings();
+      void this.hub.browse();
+      return;
+    }
     this.pickerOpen.set(true);
     void this.loadRecordings();
   }
