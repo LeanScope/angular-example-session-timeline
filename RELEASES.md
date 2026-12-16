@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.16.0 — 2026-12-13
+
+- **Session-scoped reads, no query guids in `.env`.** The app reads the repository only through a
+  session: the one LeanScope launched it with or, signed in, the entry choreo's session it creates
+  on load (`LeanScopeLaunch.adopt()`). It finds the five recording queries by their **key** in
+  `GET {controllerUrl}/choreo/resources` (`recording-steps`, `recording-scenario`,
+  `recording-relationships`, `recording-resources`, `recording-personas`), a parameter
+  ❓Repository Query declares and each query sets on its `IS` edge. Needs the agent server's fix that
+  reads keys from `IS` edges. The Bearer route `/api/v1/queries/<guid>?repositoryId=` and
+  `LeanScopeSessionService.runQuery()` are gone. Proposal for the agent server:
+  `docs/proposal-session-scoped-app-reads.md`.
+- **Fewer settings.** `APP_RECORDING_*_QUERY_GUID`, `APP_STUDY_QUERY_GUID`,
+  `APP_INGEST_CHOREO_GUID`, `APP_PLAYER_CHOREO_GUID` and `APP_ANALYSIS_CHOREO_GUID` are removed.
+  A deployment needs only the login values (and `APP_NAME`, `APP_BRAND`).
+- **One view.** The entry choreo is the discussion: the "Studie" and "Analyse" tabs, reading in
+  documents (ingest) and playing recordings in the personas' voices (player) are removed. Player
+  and analysis come back as handoff sessions. The recording switch now sits in the middle of the
+  top bar, with ✕ to close the recording. Documents the session asks for are dropped on the timeline.
+
 ## 0.15.0 — 2026-12-13
 
 - **The agent server's apps contract (0.191.0).** Opened by LeanScope, the app runs everything on

@@ -32,7 +32,9 @@ you're on.
    give them both values) and the login values themselves (see "Secrets"). Don't hardcode the guid in `src/environments/environment.ts`: it
    depends on the user's repository. Both are for local development: a deployed app leaves them
    empty and runs the app resource LeanScope opens it for, or the one picked at `/apps` (see
-   "Launch from LeanScope classic").
+   "Launch from LeanScope classic"). Nothing else is a setting: never add a `.env` name for a
+   query or choreo guid. The app finds the queries it runs by their `key` among the resources the
+   entry choreo links (`RepositoryResourcesService.guidsOf()`).
 4. **Test-run it.** Run the choreo once with the `run-a-choreo` skill, so you and the user know
    what it asks and in which order before building screens.
 5. **Plan the MVP.** Read the Scenario, its ScenarioSteps, Personas and UserStories through
@@ -110,6 +112,7 @@ for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
 | `GET {controllerUrl}/events` | SSE stream: `step`, `gate`, `session_ending`, `error`, … |
 | `GET {controllerUrl}/steps/pending` | What the session asks right now, with a JSON Schema |
 | `POST {controllerUrl}/submit` | Answers the pending question with JSON matching that schema |
+| `GET {controllerUrl}/choreo/resources` | What the session may read: `{ guid, name, key, types }`. Find a query by its `key`, never by a guid in `.env` |
 | `POST {controllerUrl}/queries/{guid}` | Runs a published Query resource the choreo links, body `{ variables }` (no ad-hoc documents) |
 | `POST {controllerUrl}/handoff` | A sibling session `{ targetScenarioGuid }` on the same credential |
 

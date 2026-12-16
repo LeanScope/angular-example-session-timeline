@@ -33,8 +33,13 @@ export interface LaunchedApp {
  * - **Neither**: the build-time LEANSCOPE_REPOSITORY_ID and LEANSCOPE_CHOREO_SCENARIO_GUID, as
  *   before (local development).
  *
- * `mode` says which credential reads the repository: the login when the user is signed in, else
- * the session token.
+ * `mode` says which credential starts sessions: the login when the user is signed in, else the
+ * session token.
+ *
+ * **Reads are session-scoped.** An app reads its repository only through a session's routes
+ * (`RepositoryResourcesService`): the launched session's, or, signed in, the entry choreo's session
+ * the app created itself and handed over with `adopt()`. `sessionUrl` is that session, and
+ * `session()` waits for it.
  */
 @Injectable({ providedIn: 'root' })
 export class LeanScopeLaunch {
@@ -46,6 +51,10 @@ export class LeanScopeLaunch {
   private readonly _repositoryId = signal<string | null>(null);
   private readonly _choreoScenarioGuid = signal<string | null>(null);
   private readonly _app = signal<LaunchedApp | null>(null);
+  /** `controllerUrl` of the entry session the app created itself (signed in), see `adopt()`. */
+  private readonly _adopted = signal<string | null>(null);
+  /** Waiting for `session()`: settled by `adopt()`. */
+  private waiting: { resolve: (url: string) => void; reject: (err: Error) => void }[] = [];
   private configRead: Promise<void> = Promise.resolve();
 
   /** The session LeanScope opened the app for, if it did. */
@@ -66,7 +75,12 @@ export class LeanScopeLaunch {
     const server = this.config.agentServerUrl.trim().replace(/\/+$/, '');
     return token && server ? `${server}/api/v1/sessions/${encodeURIComponent(token)}` : null;
   });
-  /** Which credential reaches the repository: the login, the launched session's token, or none. */
+  /**
+   * The session the app reads through: the launched one, else the entry session it created itself
+   * and adopted. `null` until there is one.
+   */
+  readonly sessionUrl = computed(() => this.controllerUrl() ?? this._adopted());
+  /** Which credential starts sessions: the login, the launched session's token, or none. */
   readonly mode = computed<'login' | 'session' | 'none'>(() =>
     this.auth.signedIn() ? 'login' : this._sessionToken() ? 'session' : 'none',
   );
@@ -101,6 +115,38 @@ export class LeanScopeLaunch {
     return this.configRead;
   }
 
+  /**
+   * Hands over the entry choreo's session the app created itself (signed in, no session launched):
+   * reads go through it from now on. `null` with an `error` says that none is coming, so whoever
+   * waits in `session()` hears why; `null` alone forgets it.
+   */
+  adopt(controllerUrl: string | null, error?: string): void {
+    const url = controllerUrl?.trim() || null;
+    this._adopted.set(url);
+    if (url) this.settle((w) => w.resolve(url));
+    else if (error) this.settle((w) => w.reject(new Error(error)));
+  }
+
+  /**
+   * Resolves with the `controllerUrl` of the session to read through (`sessionUrl`). Waits while
+   * one is coming (signed in, with an entry choreo or a picked app: the app creates it); rejects
+   * at once when none can come.
+   */
+  async session(): Promise<string> {
+    await this.configRead;
+    const url = this.sessionUrl();
+    if (url) return url;
+    if (!this.auth.signedIn()) throw new Error('No session to read through: sign in to LeanScope, or open the app from LeanScope.');
+    if (!this._app() && !this.choreoScenarioGuid()) throw new Error('No session to read through: no app is picked and no entry choreo is configured.');
+    return new Promise<string>((resolve, reject) => this.waiting.push({ resolve, reject }));
+  }
+
+  private settle(how: (w: { resolve: (url: string) => void; reject: (err: Error) => void }) => void): void {
+    const waiting = this.waiting;
+    this.waiting = [];
+    waiting.forEach(how);
+  }
+
   /** The app resource picked after login (`/<repositoryId>/<appGuid>`). */
   select(repositoryId: string, appGuid: string): void {
     const repository = repositoryId.trim();
@@ -124,6 +170,7 @@ export class LeanScopeLaunch {
     this._repositoryId.set(null);
     this._choreoScenarioGuid.set(null);
     this._app.set(null);
+    this._adopted.set(null);
     this.configRead = Promise.resolve();
   }
 

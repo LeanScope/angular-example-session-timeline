@@ -7,7 +7,9 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
+import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
 import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
 import { castFromSession } from '../model/cast';
 import { withPortrait } from '../model/portrait-match';
@@ -42,16 +44,20 @@ export interface RosterEntry {
  * (LEANSCOPE_CHOREO_SCENARIO_GUID), shown as a transcript on the timeline.
  *
  * Who takes part:
- * - The study's participants (screener), when the study query delivers them.
+ * - The study's participants (screener), when a recording brings them along.
  * - In a choreo with input slots (it asks for the moderator and the participants), whoever the
  *   answered slots name. Until they are answered, whoever the user picked on the timeline. The
  *   choreo's director (who asks for the inputs) speaks in the chat widget, not on the timeline.
  * - Otherwise, e.g. when a recorded choreo is replayed, whoever speaks in the session, named and
  *   portrayed from the session's persona roster (see `castFromSession`).
+ *
+ * Its session is the app's entry session: signed in, the app creates it itself and hands it to
+ * `LeanScopeLaunch.adopt()`, so the repository is read through it (session-scoped reads).
  */
 @Injectable()
 export class DiscussionService {
   private readonly store = inject(StudyStore);
+  private readonly launch = inject(LeanScopeLaunch);
   private readonly agentServerUrl = inject(LEANSCOPE_CONFIG).agentServerUrl;
   readonly session = createSession(inject(Injector));
   /** A recorded discussion shown instead of a live session (demo or imported file). */
@@ -166,7 +172,20 @@ export class DiscussionService {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.session.stop());
+    inject(DestroyRef).onDestroy(() => {
+      this.session.stop();
+      this.launch.adopt(null);
+    });
+    // The entry session is what the repository is read through; if none can be created, whoever
+    // waits for one hears why.
+    effect(() => {
+      const url = this.session.session()?.controllerUrl ?? null;
+      const failed = this.session.state() === 'error' && !url;
+      untracked(() => {
+        if (url) this.launch.adopt(url);
+        else if (failed) this.launch.adopt(null, this.session.error() ?? 'The session could not be created.');
+      });
+    });
     effect(() => {
       const asker = this.session.pendingQuestion()?.askedBy;
       if (asker && !this.askers().has(asker)) this.askers.update((all) => new Set([...all, asker]));

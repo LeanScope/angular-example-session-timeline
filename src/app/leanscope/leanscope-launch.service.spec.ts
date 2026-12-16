@@ -28,6 +28,15 @@ function setup(jwt: string | null = null) {
       return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
     }
     if (/\/queries\/q-1(\?|$)/.test(url)) return json({ data: { ok: true } });
+    if (url.endsWith('/choreo/resources')) {
+      return json({
+        resources: [
+          { guid: 'q-steps', name: '❓Steps', key: 'Recording-Steps', types: ['Query'] },
+          { guid: 'q-personas', name: '❓Personas', key: 'recording-personas', types: ['Query'] },
+          { guid: 'no-key', name: '❓Other', key: '', types: ['Query'] },
+        ],
+      });
+    }
     if (url.startsWith(`${SERVER}/api/v1/apps?`)) {
       return json({
         apps: [
@@ -124,21 +133,53 @@ describe('RepositoryResourcesService', () => {
     expect(JSON.parse(String(read.init?.body))).toEqual({ variables: { scenario: 's-1' } });
   });
 
-  it('reads with the login in the picked repository', async () => {
+  it('reads through the entry session it adopted when signed in, never with the login', async () => {
     const { launch, calls } = setup('jwt');
     launch.select('7', 'app-1');
     const resources = TestBed.inject(RepositoryResourcesService);
+    expect(resources.available).toBe(true);
 
-    await resources.run('q-1', { guids: ['a'] });
+    // The entry session is still being created: the read waits for it.
+    const reading = resources.run('q-1', { guids: ['a'] });
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+    launch.adopt(`${SERVER}/api/v1/sessions/entry`);
+    expect(await reading).toEqual({ ok: true });
+
     const read = calls.at(-1)!;
-    expect(read.url).toBe(`${SERVER}/api/v1/queries/q-1?repositoryId=7`);
-    expect((read.init?.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt');
-    expect(JSON.parse(String(read.init?.body))).toEqual({ variables: { guids: ['a'] } });
+    expect(read.url).toBe(`${SERVER}/api/v1/sessions/entry/queries/q-1`);
+    expect(read.init?.headers).not.toHaveProperty('Authorization');
+    expect(calls.some((c) => c.url.includes('/api/v1/queries'))).toBe(false);
   });
 
-  it('is not available without login or session', () => {
+  it('tells a waiting read when no entry session comes', async () => {
+    const { launch } = setup('jwt');
+    const reading = TestBed.inject(RepositoryResourcesService).run('q-1');
+    await Promise.resolve();
+    launch.adopt(null, 'Could not create the session.');
+    await expect(reading).rejects.toThrow('Could not create the session.');
+  });
+
+  it('finds linked resources by key, once per session', async () => {
+    const { launch, calls } = setup();
+    await launch.capture({ href: 'https://apps.example/g/7/a?sessionToken=launched' }, history());
+    const resources = TestBed.inject(RepositoryResourcesService);
+
+    expect(await resources.guidsOf({ steps: 'recording-steps', personas: 'RECORDING-PERSONAS' })).toEqual({
+      steps: 'q-steps',
+      personas: 'q-personas',
+    });
+    await expect(resources.guidsOf({ steps: 'recording-steps', scenario: 'recording-scenario' })).rejects.toThrow(
+      '"recording-scenario"',
+    );
+    expect(calls.filter((c) => c.url === `${LAUNCHED}/choreo/resources`)).toHaveLength(1);
+  });
+
+  it('is not available without login or session', async () => {
     setup();
-    expect(TestBed.inject(RepositoryResourcesService).available).toBe(false);
+    const resources = TestBed.inject(RepositoryResourcesService);
+    expect(resources.available).toBe(false);
+    await expect(resources.run('q-1')).rejects.toThrow('No session to read through');
   });
 });
 

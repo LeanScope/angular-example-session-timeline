@@ -3,7 +3,7 @@ import type {
   PendingQuestion,
   Step,
 } from '../../../leanscope/agent-server.types';
-import type { DropZone } from '../state/ingest.service';
+import type { DropZone } from './drop-zones';
 
 /** Who the cast slots fill. */
 export type CastRole = 'moderator' | 'participants';

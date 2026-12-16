@@ -314,31 +314,6 @@ describe('LeanScopeSessionService', () => {
     expect(service.error()).toContain('does not know this session');
   });
 
-  it('runs a published query without a token and returns its data', async () => {
-    const calls: { url: string; init?: RequestInit }[] = [];
-    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      return json({ data: { uxmData: { scenarios: [] } } });
-    });
-    const { service } = setup({ ...fakeServer(), fetchFn } as ReturnType<typeof fakeServer>);
-
-    const data = await service.runQuery('q-1', 'choreo-1', { limit: 3 });
-
-    expect(data).toEqual({ uxmData: { scenarios: [] } });
-    expect(calls[0].url).toBe(`${SERVER}/api/v1/queries/q-1`);
-    expect(JSON.parse(String(calls[0].init?.body))).toEqual({
-      scenarioGuid: 'choreo-1',
-      variables: { limit: 3 },
-    });
-    expect((calls[0].init?.headers as Record<string, string>)['Authorization']).toBeUndefined();
-  });
-
-  it('throws the GraphQL errors of a published query', async () => {
-    const fetchFn = vi.fn(async () => json({ errors: [{ message: 'no such field' }] }));
-    const { service } = setup({ ...fakeServer(), fetchFn } as ReturnType<typeof fakeServer>);
-    await expect(service.runQuery('q-1', 'choreo-1')).rejects.toThrow('no such field');
-  });
-
   it('uploads a parked file when a step announces it', async () => {
     const { server, service } = setup();
     await service.start();

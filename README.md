@@ -156,16 +156,16 @@ opened the app with (`?theme=`), and while the session asks for an input, the mi
 sits next to the place where it is answered. What the agent server still has to add for the widget
 is in [docs/agent-server-widget-plan.md](docs/agent-server-widget-plan.md).
 
-When the session asks for an input the app has a place for, the app goes there and highlights it.
+When the session asks for an input the app has a place for, the app highlights it.
 The input is recognised by its key, the facet's `key` or the override on its relationship (see
 `features/discussion/model/slots.ts`). Not by facet guid: one facet can back several inputs.
 
 | Input (facet key) | Place in the app |
 |---|---|
-| Angebot (`brief`) | Studie › "Angebot ablegen" |
-| Skript (`document`) | Studie › Leitfaden |
-| Screener (`screener`) | Studie › Screener |
-| Stimuli (`stimuli`) | Studie › Stimuli |
+| Angebot (`brief`) | The question form (or the widget) |
+| Skript (`document`) | Timeline › drop on the guide rows or the axis |
+| Screener (`screener`) | Timeline › drop on a participant's track |
+| Stimuli (`stimuli`) | Timeline › drop on the stimuli track |
 | Moderatorin (`moderator`) | Timeline › ▾ on the moderator's head |
 | Teilnehmende (`participants`) | Timeline › ▾ on "Teilnehmende", then "Übernehmen" |
 
@@ -183,23 +183,39 @@ button on the timeline ("Diskussion starten") creates the session itself:
 
 The participants are whoever speaks in the session. Names and portraits come from the session's
 `actors` frame (`LeanScopeSessionService.actors()`), and the first speaker is the moderator.
-`APP_INGEST_CHOREO_GUID` and `APP_STUDY_QUERY_GUID` are only needed for the study: the guide in
-the sidebar, the stimuli, and reading in documents.
+Documents the session asks for are dropped on the timeline (or answered in the question form).
 
 ## Recordings from the repository
 
-A recorded discussion does not need a `.vtt`: the card **Aufzeichnung** under "Studie" (and ⋮ →
-**Aufzeichnung aus LeanScope öffnen …** on the timeline) lists the **released** recordings and
-shows the one you pick (`?recording=<scenario guid>` in the URL).
+A recorded discussion does not need a `.vtt`: the recording switch in the middle of the top bar
+(and ⋮ → **Aufzeichnung aus LeanScope öffnen …** on the timeline) lists the **released** recordings
+and shows the one you pick (`?recording=<scenario guid>` in the URL); ✕ next to it closes it.
 
 - **Which are released:** the entry choreo's 🍱 Inventory keeps them under `availableSessions`; its
   session sends them in its first `inventory` event (`model/released-recordings.ts`). No session,
   no answer yet, or an empty list means nothing is released: the list stays empty.
-- **How one is read:** with five published queries (a query bundle the entry choreo links; their
-  guids are build settings, `APP_RECORDING_*_QUERY_GUID` in `.env`, see `model/recording-queries.ts`),
-  on the session token or, signed in, with the login. First the
-  steps and the scenario, then the steps' relationships and the speakers' personas, then the
-  resources they name (`model/repository-recording.ts`).
+- **How one is read:** with five published queries, always through a session (reads are
+  session-scoped): the one LeanScope launched the app with or, signed in, the entry choreo's
+  session the app creates on load. First the steps and the scenario, then the steps' relationships
+  and the speakers' personas, then the resources they name (`model/repository-recording.ts`).
+- **How the app finds the queries:** no guid is a setting. The entry choreo links them (a query
+  bundle counts), and the app looks them up in `GET {controllerUrl}/choreo/resources` by their
+  **key**. ❓Repository Query declares a `key` parameter; each query sets its value on its `IS`
+  edge to that type, like `targetRepository`. A `key` override on the bundle's `HAS` edge wins over
+  it, and `customId` is the last fallback. Give the five queries these keys in every repository the
+  app runs in (`RECORDING_QUERY_KEYS` in `model/recording-queries.ts`):
+
+  | Key | Query |
+  |---|---|
+  | `recording-steps` | ❓Steps of a scenario |
+  | `recording-scenario` | ❓Scenario with its resources |
+  | `recording-relationships` | ❓Relationships by owner |
+  | `recording-resources` | ❓Resources by guid |
+  | `recording-personas` | ❓Personas by guid |
+
+  A key that is missing makes the recording fail with a message that names it. Reading the key
+  from the `IS` edge needs an agent server with the fixed `readChoreoLinkedResources` (see
+  `docs/proposal-session-scoped-app-reads.md`).
 
 | What the app shows | Where it comes from |
 |---|---|
@@ -215,34 +231,12 @@ A recording whose steps have several starting points is damaged (e.g. written by
 version of its source conversation): it shows an error instead of a guessed order. A `.vtt`
 (drop, import, the bundled demos) still works as before.
 
-## Player choreo: hear the discussion
+## Coming back: player and analysis
 
-Once the timeline shows a **recording read from the repository**, the red Play button opens
-**player mode**: the screen turns dark, only the Panelroom preview and the guide's sections stay,
-and the personas speak the steps with their ElevenLabs voices from the cursor on. Pause cuts the
-speech off, a click anywhere on the timeline or on a section jumps there, ✕ or Esc closes. (With
-an empty timeline the button still starts the discussion; "Diskussion neu starten" is in the ⋮
-menu.) A live discussion or a `.vtt` can't be played: their phrases are no steps of the repository.
-
-The voices come from one session of a **carrier choreo** in the recording's repository, which
-needs agent server ≥ 0.160.0. Set `APP_PLAYER_CHOREO_GUID` in
-`.env` (per demo: in `demos/<name>/.env`); the voices run on the agent server's ElevenLabs key. Any choreo of that repository works whose scenario has
-a Config with `autoTransition = false`: its director says one line (one language-model call) and
-then waits, and the app never lets it go on. Attach an AI-model resource to it (e.g. `💬 Claude Sonnet 5.5`): without one, and
-without an OpenAI key, the agent server falls back to a retired Anthropic model and the session
-ends at once. Each persona of the recording needs a
-`persona → 🗣️ Voice` edge with its `voiceId`; a persona without one is silent for its turn.
-
-The app opens that session on the first Play and keeps it (`PlayerService`,
-`src/app/features/discussion/player/`). For each step it asks the agent server to speak it
-(`POST …/speak` with the step guid, `LeanScopeSessionService.speak()`): the server reads the text
-and the voice from the repository, writes nothing, and streams the audio as `tts_audio` frames.
-
-- **Ahead.** The step to be heard is asked for with `replace`, the one after it with `queue`, so it
-  is ready when the listener gets there. No further ahead.
-- **Jumps** cost only the synthesis of the target's first sentence: the target replaces what was
-  asked before, in the same session. A step heard once plays from memory.
-- **Close** drops what was asked (`DELETE …/speak`); the session stays for the next Play.
+Playing a recording back in the personas' voices and the "Analyse" tab were removed in 0.16.0: they
+each needed a choreo guid in `.env`. They return as handoff sessions
+(`POST {controllerUrl}/handoff`) of the entry session; see
+`docs/proposal-session-scoped-app-reads.md`. Until then the Play button only starts a discussion.
 
 ## Scripts
 

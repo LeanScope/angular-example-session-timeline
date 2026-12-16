@@ -56,7 +56,8 @@ export type SessionState =
  *   continue() → POST …/continue: releases a transition a choreo without autoTransition parked
  *   speak()    → POST …/speak: a step of a recorded conversation, spoken in its persona's voice
  *   cancelSpeech() → DELETE …/speak: supersedes everything speak() asked for
- *   runQuery() → POST /api/v1/queries/<guid>, a query an author published in LeanScope
+ *
+ * Repository reads go through a session as well: see RepositoryResourcesService.
  *
  * Use this service rather than calling the API from components.
  */
@@ -389,32 +390,6 @@ export class LeanScopeSessionService {
    */
   parkFile(file: File): string {
     return this.pending.park(file);
-  }
-
-  /**
-   * Runs a query an author PUBLISHED in LeanScope (a ❓ Repository Query resource), by its guid.
-   * `scenarioGuid` names a choreo of the repository to read; the server adds the repository and
-   * the token, so the browser never names either. Returns the GraphQL `data`; throws on errors.
-   */
-  async runQuery<T = unknown>(
-    queryGuid: string,
-    scenarioGuid: string,
-    variables: Record<string, unknown> = {},
-  ): Promise<T> {
-    const res = await this.fetch(
-      `${this.config.agentServerUrl.replace(/\/+$/, '')}/api/v1/queries/${encodeURIComponent(queryGuid)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenarioGuid, variables }),
-      },
-    );
-    if (!res.ok) throw new Error(`The query was not run (${res.status}): ${await errorText(res)}`);
-    const body = (await res.json()) as { data?: T; errors?: { message?: string }[] };
-    if (body.errors?.length) {
-      throw new Error(body.errors.map((e) => e.message ?? 'unknown error').join('; '));
-    }
-    return body.data as T;
   }
 
   /** Stops following the session. The session itself keeps running on the server until it ends. */

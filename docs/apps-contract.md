@@ -115,6 +115,17 @@ Agent server 0.191.0 on (contract: `leanscope-agent-server/docs/apps.md`):
 Anything the choreo does not link answers 403 `resource-not-linked`; an ended session answers 404.
 Stimulus images need no route: a resource's `image_.fullSizePublicUrl` is public.
 
+**Reads are session-scoped.** The app reads the repository only through these routes, never with
+the login. Signed in (no session launched), it creates the entry choreo's session on load and reads
+through that one (`LeanScopeLaunch.adopt()`). It finds the queries it runs by their `key` in
+`GET {controllerUrl}/choreo/resources` (the `key` parameter ❓Repository Query declares, set on each
+query's `IS` edge), so no query guid is a build setting: one build runs in every repository whose entry choreo links queries
+with these keys. Keys and queries: "Recordings from the repository" in `README.md`. There is no
+choreo-scoped listing route (e.g. `/api/v1/choreos/<guid>/resources`), and an app must not ask for
+one: the session path is the only way to a choreo's resources. Why the Bearer
+read route `/api/v1/queries/<guid>?repositoryId=` is not for apps:
+[proposal-session-scoped-app-reads.md](proposal-session-scoped-app-reads.md).
+
 ## 4. Frames
 
 The app sends `Content-Security-Policy: frame-ancestors 'self' https://*.leanscope.ai`. Tell the

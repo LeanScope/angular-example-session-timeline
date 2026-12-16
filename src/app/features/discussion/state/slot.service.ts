@@ -1,31 +1,28 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Router } from '@angular/router';
 import { answerFields } from '../../../leanscope/answer-fields';
 import { placeId, slotOf, type SlotPlace } from '../model/slots';
-import { DiscussionUiState, type DiscussionView } from './discussion-ui.state';
+import { DiscussionUiState } from './discussion-ui.state';
 import { DiscussionService } from './discussion.service';
-import type { DropZone, IngestJob } from './ingest.service';
+import type { DocumentJob, DropZone } from '../model/drop-zones';
 
 /**
  * The choreo's input slots, answered where the app has a place for them.
  *
- * When the discussion session asks for a slot the app knows (by facet guid, see `slots.ts`), the
- * app goes there (the "Studie" view for documents, the timeline for the cast) and highlights the
- * place until it is answered. A document dropped on its zone answers the slot; one dropped before
- * the session asks for it is held and goes in as soon as it does, without going there.
+ * When the discussion session asks for a slot the app knows (by its key, see `slots.ts`), the app
+ * highlights its place until it is answered: a track head of the timeline for the cast. A document
+ * dropped on the timeline answers its slot; one dropped before the session asks for it is held and
+ * goes in as soon as it does.
  */
 @Injectable()
 export class SlotService {
   private readonly discussion = inject(DiscussionService);
   private readonly ui = inject(DiscussionUiState);
-  private readonly router = inject(Router);
   private readonly session = this.discussion.session;
 
   /** Files dropped before their slot was asked for, by zone. */
   private readonly held = new Map<DropZone, { files: File[]; job: number }>();
-  private readonly _jobs = signal<IngestJob[]>([]);
-  /** Job ids apart from the ingest service's, as both lists show side by side. */
-  private seq = 1_000_000;
+  private readonly _jobs = signal<DocumentJob[]>([]);
+  private seq = 0;
 
   /** The place of the slot the session asks for right now, if the app has one. */
   readonly asked = computed<SlotPlace | null>(() => slotOf(this.session.pendingQuestion()));
@@ -52,17 +49,15 @@ export class SlotService {
           const { files, job } = this.held.get(place.zone)!;
           this.held.delete(place.zone);
           void this.submitFiles(place.zone, files, job);
-          return;
         }
-        this.go(place.kind === 'zone' ? 'study' : 'discussion');
       });
     });
   }
 
-  /** Whether drops go to the session (rather than to the ingest choreo). */
+  /** Whether there is a session for drops to go to. */
   readonly active = computed(() => this.session.session() !== null);
 
-  jobsOf(zone: DropZone): IngestJob[] {
+  jobsOf(zone: DropZone): DocumentJob[] {
     return this._jobs()
       .filter((j) => j.zone === zone)
       .reverse();
@@ -107,13 +102,6 @@ export class SlotService {
     if (!ok && this.asked()?.kind === 'zone') this.held.set(zone, { files, job });
   }
 
-  private go(view: DiscussionView): void {
-    void this.router.navigate([], {
-      queryParams: { view: view === 'study' ? null : view },
-      queryParamsHandling: 'merge',
-    });
-  }
-
   private addJob(zone: DropZone, files: File[]): number {
     const id = ++this.seq;
     this._jobs.update((jobs) => [
@@ -123,7 +111,7 @@ export class SlotService {
     return id;
   }
 
-  private update(id: number, patch: Partial<IngestJob>): void {
+  private update(id: number, patch: Partial<DocumentJob>): void {
     this._jobs.update((jobs) => jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)));
   }
 }

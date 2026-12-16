@@ -1,11 +1,14 @@
 /**
  * The published queries a recording is read with: the members of a query bundle that the entry
- * choreo links, so a session may run them (`GET …/choreo/resources` lists them). Each one reads
- * the SESSION repository. Their guids are build settings (APP_RECORDING_*_QUERY_GUID in `.env`,
- * see `AppEnv.recordingQueries`), because they depend on the repository the app runs in.
+ * choreo links, so a session may run them. Each one reads the SESSION repository. The app finds
+ * them in the session's linked resources (`GET …/choreo/resources`) by their `key`
+ * (`RECORDING_QUERY_KEYS`): the `key` parameter ❓Repository Query declares, set on each query's
+ * `IS` edge (like `targetRepository`). No guid is a
+ * setting, so the same build runs in every repository whose entry choreo links them.
  *
- * Matched by guid only: a query's name is a label an author may change. The documents live in
- * the resources' `description`; growing what is read is an authoring act there, not a deploy.
+ * Matched by key, never by name: a query's name is a label an author may change. The documents
+ * live in the resources' `description`; growing what is read is an authoring act there, not a
+ * deploy.
  *
  * - `steps` (`scenario`): every step, its chain links and duration, no relationships.
  * - `scenario` (`scenario`): title, summary and what it attaches (the guide).
@@ -21,35 +24,14 @@ export interface RecordingQueries {
   personas: string;
 }
 
-/** The `.env` name of each query's guid. */
-const SETTING: Record<keyof RecordingQueries, string> = {
-  steps: 'APP_RECORDING_STEPS_QUERY_GUID',
-  scenario: 'APP_RECORDING_SCENARIO_QUERY_GUID',
-  relationships: 'APP_RECORDING_RELATIONSHIPS_QUERY_GUID',
-  resources: 'APP_RECORDING_RESOURCES_QUERY_GUID',
-  personas: 'APP_RECORDING_PERSONAS_QUERY_GUID',
+/** The `key` each query carries in the repository (on its `IS` edge to ❓Repository Query). */
+export const RECORDING_QUERY_KEYS: Readonly<RecordingQueries> = {
+  steps: 'recording-steps',
+  scenario: 'recording-scenario',
+  relationships: 'recording-relationships',
+  resources: 'recording-resources',
+  personas: 'recording-personas',
 };
-
-/** The `.env` names of the queries that are not configured; empty when all are. */
-export function missingRecordingQueries(queries: Partial<RecordingQueries> | null | undefined): string[] {
-  return (Object.keys(SETTING) as (keyof RecordingQueries)[])
-    .filter((key) => !queries?.[key]?.trim())
-    .map((key) => SETTING[key]);
-}
-
-/** The configured queries, trimmed; throws naming the missing settings. */
-export function requireRecordingQueries(queries: Partial<RecordingQueries> | null | undefined): RecordingQueries {
-  const missing = missingRecordingQueries(queries);
-  if (missing.length) throw new Error(`Fehlende Einstellung: ${missing.join(', ')} in .env.`);
-  const q = queries as RecordingQueries;
-  return {
-    steps: q.steps.trim(),
-    scenario: q.scenario.trim(),
-    relationships: q.relationships.trim(),
-    resources: q.resources.trim(),
-    personas: q.personas.trim(),
-  };
-}
 
 /** Runs a published query by its guid (`RepositoryResourcesService.run`) and returns its `data`. */
 export type RunPublished = (queryGuid: string, variables: Record<string, unknown>) => Promise<unknown>;

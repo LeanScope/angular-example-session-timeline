@@ -27,7 +27,7 @@ import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
 import type { Clip, Study, Stimulus, Transcript } from '../model/study.model';
 import { clipAt, clipLabel, MODERATOR_ROLE, MODERATOR_TRACK, trackOf } from '../model/transcript-mapper';
-import type { DropZone } from '../state/ingest.service';
+import type { DropZone } from '../model/drop-zones';
 import { DETAIL_LEVELS, DiscussionUiState, type DetailLevel } from '../state/discussion-ui.state';
 import { clipSpans } from './clip-span';
 import { clockLabel } from './time-format';

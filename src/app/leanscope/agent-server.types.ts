@@ -4,6 +4,19 @@
 //   https://dev.api.agents.leanscope.ai/api/v1/docs          (readable docs)
 //   https://dev.api.agents.leanscope.ai/api/v1/openapi.json  (the spec)
 
+/**
+ * One entry of `GET {controllerUrl}/choreo/resources`: a resource the session may read, i.e. one its
+ * choreo links (a query bundle's members count). `key` is the stable name an app finds it by: the
+ * `key` parameter its type declares, as the link overrides it or its `IS` edge sets it, else the
+ * resource's `customId`; empty when it has neither. `types` are its type names, e.g. `["Query"]`, `["Scenario"]`.
+ */
+export interface LinkedResource {
+  guid: string;
+  name: string;
+  key: string;
+  types: string[];
+}
+
 /** Body of `POST /api/v1/sessions`. Only the fields this app sends; the server accepts more. */
 export interface SessionRequest {
   choreoScenarioGuid: string;

@@ -2,18 +2,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  ElementRef,
-  Injector,
   OnInit,
-  afterNextRender,
-  afterRenderEffect,
   computed,
   effect,
   inject,
   input,
   signal,
   untracked,
-  viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-system';
@@ -21,12 +16,10 @@ import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.confi
 import { RepositoryResourcesService } from '../../leanscope/repository-resources.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { SupportWidget } from '../../leanscope/ui/support-widget';
-import { APP_ENV, missingAppEnv } from '../app-env';
-import { AnalysisService, MAX_QUESTION } from '../analysis/state/analysis.service';
-import { AnalysisView } from '../analysis/ui/analysis-view';
+import { APP_ENV } from '../app-env';
 import { ShellContext, type ShellStatus } from '../shell/shell-context';
 import { arrangeBlocks } from './model/arrangement';
-import { EMPTY_STUDY, type GuideQuestion, type Stimulus, type Study } from './model/study.model';
+import { EMPTY_STUDY, type Stimulus, type Study } from './model/study.model';
 import { toSelfContainedVtt } from './model/vtt-export';
 import { fromWebVtt, vttCast, type ImportedDiscussion } from './model/vtt-import';
 import { moderatorRefsFromPersonas } from './model/actor-traits';
@@ -34,8 +27,8 @@ import { withPublicImages } from './model/repository-stimuli';
 import { guideFromSources, toRepositoryGuide } from './model/repository-guide';
 import { matchQuestions } from './model/question-match';
 import {
+  RECORDING_QUERY_KEYS,
   readResources,
-  requireRecordingQueries,
   rowsOf,
   type RecordingQueries,
   type ResourceRow,
@@ -59,32 +52,16 @@ import {
 } from './model/repository-personas';
 import { DiscussionQuestion } from './discussion-question';
 import { PersonaDetail } from './detail/persona-detail';
-import { PlayerService } from './player/player.service';
-import { PlayerStrip } from './player/player-strip';
-import { SpeechQueue } from './player/speech-queue';
 import { PanelroomPreview } from './preview/panelroom-preview';
 import { QuestionSidebar } from './sidebar/question-sidebar';
-import { DiscussionUiState, type DiscussionView } from './state/discussion-ui.state';
+import { DiscussionUiState } from './state/discussion-ui.state';
 import { DiscussionService } from './state/discussion.service';
-import { IngestService, ZONE_LABEL, type DropZone } from './state/ingest.service';
 import { SlotService } from './state/slot.service';
 import { StudyStore } from './state/study.store';
-import { StudyView } from './study/study-view';
+import { ZONE_LABEL, type DropZone } from './model/drop-zones';
 import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-timeline';
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
-
-/**
- * The Panelroom preview at zoom 1, roughly: its width, its height without the speech bubble, and
- * the height of one bubble line. Player mode scales it up to the width and gives the height left
- * to the bubble, so long turns need no scrolling.
- */
-const PREVIEW_WIDTH_REM = 48;
-const PREVIEW_FRAME_REM = 9.75;
-const BUBBLE_LINE_REM = 1.5;
-/** The bubble's lines outside player mode, and the fewest and most in it. */
-const BUBBLE_LINES = 3;
-const PLAYER_BUBBLE_LINES = { min: 5, max: 14 };
 
 const STATUS_LABEL: Record<DsStatusState, string> = {
   demo: 'Demo',
@@ -95,18 +72,18 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
 };
 
 /**
- * The MVP's one screen: the study's documents ("Studie") and the simulated group discussion
- * ("Diskussion") as a multitrack timeline with the guide in the sidebar.
+ * The MVP's one screen: the group discussion (the entry choreo's session, or a recording) as a
+ * multitrack timeline with the guide in the sidebar. The recordings to show are picked in the
+ * middle of the top bar.
  *
  * `?demo` (or `?demo=wahlplakate`) shows a recorded discussion from a self-contained WebVTT in
- * `public/demo/`, so the screen can be tried before the ingest choreo and the study query exist in
- * the repository. "Transkript importieren" shows any such file the same way.
+ * `public/demo/`, so the screen can be tried without a repository. "Transkript importieren" shows
+ * any such file the same way.
  */
 @Component({
   selector: 'app-discussion-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    AnalysisView,
     DsButton,
     DsIcon,
     DsStatus,
@@ -114,32 +91,14 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     MultitrackTimeline,
     PanelroomPreview,
     PersonaDetail,
-    PlayerStrip,
     QuestionSidebar,
     RecordingPicker,
-    StudyView,
   ],
-  providers: [
-    StudyStore,
-    IngestService,
-    DiscussionService,
-    DiscussionUiState,
-    SlotService,
-    SpeechQueue,
-    PlayerService,
-    AnalysisService,
-  ],
-  host: {
-    '[class.player-mode]': 'player.open()',
-    '[attr.data-theme]': "player.open() ? 'dark' : null",
-    '(document:keydown.escape)': 'closePlayer()',
-  },
+  providers: [StudyStore, DiscussionService, DiscussionUiState, SlotService],
   templateUrl: './discussion-page.html',
   styleUrl: './discussion-page.scss',
 })
 export class DiscussionPage implements OnInit {
-  /** `?view=study|discussion|analysis`; without it the app opens in the study view. */
-  readonly view = input<DiscussionView | undefined>();
   /** `?demo` or `?demo=<name>` (see DEMO_FILES) */
   readonly demo = input<string | undefined>();
   /**
@@ -172,33 +131,32 @@ export class DiscussionPage implements OnInit {
   );
   private readonly env = inject(APP_ENV);
   protected readonly store = inject(StudyStore);
-  protected readonly ingest = inject(IngestService);
   protected readonly discussion = inject(DiscussionService);
   protected readonly ui = inject(DiscussionUiState);
   protected readonly slots = inject(SlotService);
-  protected readonly player = inject(PlayerService);
-  private readonly injector = inject(Injector);
-  private readonly previewFold = viewChild<ElementRef<HTMLElement>>('previewFold');
   private readonly widget = inject(SupportWidget);
   protected readonly resources = inject(RepositoryResourcesService);
   private readonly released = inject(ReleasedRecordingsService);
-  /** Runs a published query on whichever credential reaches the repository. */
+  /** Runs a published query through the session (launched, or the adopted entry session). */
   private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
 
-  /** The recording queries (APP_RECORDING_*_QUERY_GUID); throws naming the missing settings. */
-  private queries(): RecordingQueries {
-    return requireRecordingQueries(this.env.recordingQueries);
+  /**
+   * The recording queries, found by their keys among the resources the session's choreo links;
+   * throws naming the keys that are missing.
+   */
+  private queries(): Promise<RecordingQueries> {
+    return this.resources.guidsOf(RECORDING_QUERY_KEYS);
   }
 
-  /** Resources by guid; nothing to read needs no query (and no setting). */
+  /** Resources by guid; nothing to read needs no query. */
   private async readResources(guids: readonly string[]): Promise<ResourceRow[]> {
     if (!guids.some((g) => g.trim())) return [];
-    return readResources(this.run, this.queries().resources, guids);
+    return readResources(this.run, (await this.queries()).resources, guids);
   }
 
   /** Personas by guid, as rows. */
   private async readPersonas(guids: readonly string[]): Promise<PersonaRow[]> {
-    return rowsOf<PersonaRow>(await this.run(this.queries().personas, { guids }), 'personas');
+    return rowsOf<PersonaRow>(await this.run((await this.queries()).personas, { guids }), 'personas');
   }
   /** Bumped per recording, so a slow repository answer never lands on the next one. */
   private recording = 0;
@@ -209,6 +167,16 @@ export class DiscussionPage implements OnInit {
    * the page (launched, or only prepared), and the released recordings come with it.
    */
   private sessionComing = false;
+  /**
+   * The repository can be read: through a session that is there (launched, or adopted), or that
+   * is coming (`sessionComing`). Reads are session-scoped, so a demo alone reads nothing.
+   */
+  protected canRead(): boolean {
+    return (
+      this.resources.available &&
+      (this.sessionComing || !!this.launchToken() || !!this.launch.sessionUrl())
+    );
+  }
   /** The picker of the repository's recordings: open, its list (`null` while read), its error. */
   protected readonly pickerOpen = signal(false);
   protected readonly recordings = signal<RecordingEntry[] | null>(null);
@@ -217,6 +185,13 @@ export class DiscussionPage implements OnInit {
   protected readonly shownRecording = computed(() => this.transcript().scenarioGuid);
   /** The repository recording being read (its steps, then its personas, guide and stimuli). */
   protected readonly loadingRecording = signal<string | null>(null);
+  /** What the top bar's recording switch says: the recording shown, else what it is for. */
+  protected readonly recordingLabel = computed(() => {
+    const guid = this.loadingRecording() ?? this.shownRecording();
+    const listed = guid ? this.recordings()?.find((r) => r.guid === guid)?.title : undefined;
+    if (this.loadingRecording()) return `${listed ?? 'Aufzeichnung'} wird geladen …`;
+    return listed || this.recordedTitle() || 'Aufzeichnung wählen';
+  });
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
@@ -239,27 +214,14 @@ export class DiscussionPage implements OnInit {
   protected readonly recorded = computed(
     () => this.isDemo() || this.recordedTitle() !== null || !!this.recordingRef()?.trim(),
   );
-  protected readonly currentView = computed<DiscussionView>(() => {
-    const view = this.view();
-    return view === 'discussion' || view === 'analysis' ? view : 'study';
-  });
-  /** The views with the guide in a sidebar on the left. */
-  protected readonly withGuide = computed(() => this.currentView() !== 'study');
-  private readonly analysisView = viewChild(AnalysisView);
   /** Follows a session LeanScope started; the app's own configuration is not needed for it. */
   protected readonly attached = computed(() => !this.isDemo() && !!this.launchToken());
   /** An app resource was picked: its session brings repository and choreo along. */
   private readonly appPicked = computed(() => !this.isDemo() && !!this.appGuid()?.trim());
-  /** What a discussion of its own needs. The study (APP_* values) is optional. */
+  /** What a discussion of its own needs. */
   protected readonly missing = computed(() =>
     this.recorded() || this.attached() || this.appPicked() ? [] : missingConfig(this.config),
   );
-  /**
-   * The ingest choreo (APP_INGEST_CHOREO_GUID, APP_STUDY_QUERY_GUID) reads documents into the
-   * repository. Without it, documents go to the discussion's input slots: they are handed over
-   * when the session asks for them (held until then, also before the session runs).
-   */
-  private readonly ingestReady = computed(() => missingAppEnv(this.env).length === 0);
   protected readonly notice = signal<string | null>(null);
 
   protected readonly study = this.store.study;
@@ -282,8 +244,8 @@ export class DiscussionPage implements OnInit {
   );
   private readonly state = computed<DsStatusState>(() => {
     if (this.recorded()) return 'demo';
-    if (this.discussion.state() === 'error' || this.store.error()) return 'error';
-    if (this.discussion.running() || this.ingest.busy() || this.store.loading()) return 'thinking';
+    if (this.discussion.state() === 'error') return 'error';
+    if (this.discussion.running()) return 'thinking';
     return this.study().guide || this.transcript().clips.length ? 'ready' : 'idle';
   });
   protected readonly status = computed<ShellStatus & { title: string | null }>(() => {
@@ -298,17 +260,8 @@ export class DiscussionPage implements OnInit {
     };
   });
   protected readonly shell = inject(ShellContext);
-  protected readonly jobsOf = (zone: DropZone) => [
-    ...this.slots.jobsOf(zone),
-    ...this.ingest.jobsOf(zone),
-  ];
-  /** The status lines of all documents, read in or handed to the session. */
-  protected readonly jobs = computed(() => [...this.ingest.jobs(), ...this.slots.jobs()]);
-  /** The zone whose document the session asks for, for the "Studie" view to highlight. */
-  protected readonly askedZone = computed(() => {
-    const place = this.slots.asked();
-    return place?.kind === 'zone' ? { zone: place.zone, text: this.slots.askedText() } : null;
-  });
+  /** The status lines of the documents handed to the session. */
+  protected readonly jobs = this.slots.jobs;
   /** The cast the user picks on the timeline, in a choreo that asks for it. */
   protected readonly timelineCast = computed<TimelineCast | null>(() => {
     const d = this.discussion;
@@ -325,24 +278,24 @@ export class DiscussionPage implements OnInit {
   protected readonly startDisabled = computed(
     () => this.recorded() || this.discussion.running() || this.missing().length > 0,
   );
-  /** The accent Play button starts the discussion; once there are phrases, it plays them. */
-  protected readonly playLabel = computed(() => {
-    if (!this.hasClips()) return 'Diskussion starten';
-    const missing = this.player.missing();
-    return missing.length ? `Abspielen braucht noch: ${missing.join('; ')}` : 'Diskussion abspielen';
-  });
-  /** Player mode always shows the preview, and as large as it fits (see `previewZoom`). */
-  protected readonly previewShown = computed(() => this.player.open() || !this.ui.previewHidden());
-  protected readonly previewOpen = computed(() => this.player.open() || this.ui.previewOpen());
-  protected readonly previewZoom = signal(1);
-  protected readonly previewLines = signal(BUBBLE_LINES);
+  /**
+   * The accent Play button starts the discussion. Playing a discussion back (in the personas'
+   * voices) comes back later as a handoff session; until then it is off once there are phrases.
+   */
+  protected readonly playLabel = computed(() =>
+    this.hasClips() ? 'Abspielen ist in dieser Version nicht verfügbar' : 'Diskussion starten',
+  );
 
   /**
    * The session's question as a form under the discussion: only when it asks for something the
-   * app has no place for, and there is no chat widget that shows it.
+   * timeline has no place for (a document counts: it may also be dropped on the timeline), and
+   * there is no chat widget that shows it.
    */
   protected readonly showQuestion = computed(
-    () => !!this.discussion.pendingQuestion() && !this.slots.asked() && !this.widget.available,
+    () =>
+      !!this.discussion.pendingQuestion() &&
+      this.slots.asked()?.kind !== 'cast' &&
+      !this.widget.available,
   );
 
   constructor() {
@@ -374,7 +327,7 @@ export class DiscussionPage implements OnInit {
     effect(() => {
       const session = this.discussion.session.session();
       // A prepared session (created only to read what it sends first) has nothing to say yet.
-      if (!session?.sessionToken || this.recorded() || this.player.open() || this.discussion.prepared()) {
+      if (!session?.sessionToken || this.recorded() || this.discussion.prepared()) {
         return this.widget.hide();
       }
       // Attached: the theme LeanScope opened the app with. Own session: the one in its uiUrl.
@@ -387,46 +340,17 @@ export class DiscussionPage implements OnInit {
     // The minimized widget sits next to the place where the current question is answered.
     effect((onCleanup) => {
       const place = this.ui.askedPlace();
-      this.currentView();
       if (!place) return this.widget.anchorTo(null);
-      // The place renders after the view switch (and the timeline after its own effects).
+      // The place renders after the timeline's own effects.
       let frames = 0;
       let frame = 0;
       const find = () => {
-        const element = document.querySelector<HTMLElement>(
-          'app-drop-zone.asked .target, app-multitrack-timeline .vis-label.asked',
-        );
+        const element = document.querySelector<HTMLElement>('app-multitrack-timeline .vis-label.asked');
         if (element) this.widget.anchorTo(element);
         else if (++frames < 30) frame = requestAnimationFrame(find);
       };
       find();
       onCleanup(() => cancelAnimationFrame(frame));
-    });
-    // Player mode: the preview grows until it fills the room above the strip.
-    afterRenderEffect((onCleanup) => {
-      const fold = this.previewFold()?.nativeElement;
-      if (!this.player.open() || !fold || typeof ResizeObserver === 'undefined') {
-        this.previewZoom.set(1);
-        this.previewLines.set(BUBBLE_LINES);
-        return;
-      }
-      const fit = () => {
-        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-        const width = fold.clientWidth / rem;
-        const height = fold.clientHeight / rem;
-        const { min, max } = PLAYER_BUBBLE_LINES;
-        // As large as the width allows, but never so large that the bubble's fewest lines don't fit.
-        const zoom = Math.max(
-          1,
-          Math.min(width / PREVIEW_WIDTH_REM, height / (PREVIEW_FRAME_REM + min * BUBBLE_LINE_REM)),
-        );
-        const lines = Math.floor((height / zoom - PREVIEW_FRAME_REM) / BUBBLE_LINE_REM);
-        this.previewZoom.set(Math.round(zoom * 100) / 100);
-        this.previewLines.set(Math.max(BUBBLE_LINES, Math.min(max, lines)));
-      };
-      const observer = new ResizeObserver(fit);
-      observer.observe(fold);
-      onCleanup(() => observer.disconnect());
     });
     effect(() => {
       const guide = this.store.guide()?.title;
@@ -448,7 +372,7 @@ export class DiscussionPage implements OnInit {
       !token &&
       this.launch.mode() === 'login' &&
       (this.appPicked() || !!this.launch.choreoScenarioGuid());
-    // The recordings to choose from ("Studie", ⋮ menu), whatever is shown first.
+    // The recordings to choose from (top bar, ⋮ menu), whatever is shown first.
     void this.loadRecordings();
     if (this.isDemo()) {
       void this.loadDemo(this.demoName()!);
@@ -458,10 +382,8 @@ export class DiscussionPage implements OnInit {
       void this.showRecording(recording).then((shown) => {
         if (shown) return;
         void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
-        void this.store.refresh();
       });
     } else {
-      void this.store.refresh();
       if (token) {
         this.ui.resetPosition();
         void this.discussion.attach(token);
@@ -474,28 +396,11 @@ export class DiscussionPage implements OnInit {
     }
   }
 
-  protected show(view: DiscussionView): void {
-    void this.router.navigate([], {
-      queryParams: { view: view === 'study' ? null : view },
-      queryParamsHandling: 'merge',
-    });
-  }
-
-  /** "Auswerten" on a guide question: a question about it goes into the analysis field. */
-  protected analyseQuestion(q: GuideQuestion): void {
-    const frame = (text: string) => `Wie haben die Teilnehmenden auf Frage ${q.code} („${text}“) reagiert?`;
-    const room = MAX_QUESTION - frame('').length;
-    const text = q.text.length > room ? `${q.text.slice(0, Math.max(0, room - 1)).trimEnd()}…` : q.text;
-    this.analysisView()?.fill(frame(text));
-  }
-
   protected drop(event: { zone: DropZone; files: File[] }): void {
     // A .vtt brings the whole discussion along: it is shown as a recording, wherever it lands.
     const vtt = event.files.find((f) => /\.vtt$/i.test(f.name));
     if (vtt) {
-      void vtt.text().then(async (text) => {
-        if (await this.showVtt(text, vtt.name)) this.show('discussion');
-      });
+      void vtt.text().then((text) => this.showVtt(text, vtt.name));
       return;
     }
     if (this.recorded()) {
@@ -505,10 +410,8 @@ export class DiscussionPage implements OnInit {
       return;
     }
     this.notice.set(null);
-    // Documents answer the session's input slots. Only without a session, and with the ingest
-    // choreo set up, are they read into the repository instead.
-    if (this.slots.active() || !this.ingestReady()) this.slots.drop(event.zone, event.files);
-    else void this.ingest.drop(event.zone, event.files);
+    // Documents answer the session's input slots: at once, or as soon as the session asks.
+    this.slots.drop(event.zone, event.files);
   }
 
   protected async pickCast(event: { role: CastRole; guid: string }): Promise<void> {
@@ -525,7 +428,6 @@ export class DiscussionPage implements OnInit {
   }
 
   protected dismissJob(id: number): void {
-    this.ingest.dismiss(id);
     this.slots.dismiss(id);
   }
 
@@ -534,23 +436,9 @@ export class DiscussionPage implements OnInit {
     void this.discussion.start();
   }
 
-  /** The accent Play button: starts the discussion, or opens player mode once there is something to hear. */
+  /** The accent Play button: starts the discussion (playing one back comes back later). */
   protected play(): void {
-    if (!this.hasClips()) return this.startDiscussion();
-    this.morph(() => this.player.play());
-  }
-
-  protected closePlayer(): void {
-    if (this.player.open()) this.morph(() => this.player.close());
-  }
-
-  /** Changes the layout as a view transition: the theme fades, the preview grows or shrinks. */
-  private morph(change: () => void): void {
-    if (typeof document.startViewTransition !== 'function') return change();
-    document.startViewTransition(() => {
-      change();
-      return new Promise<void>((done) => afterNextRender(() => done(), { injector: this.injector }));
-    });
+    if (!this.hasClips()) this.startDiscussion();
   }
 
   protected moveStimulus(stimulus: Pick<Stimulus, 'guid' | 'start' | 'end'>): void {
@@ -581,13 +469,13 @@ export class DiscussionPage implements OnInit {
    */
   private async loadRecordings(): Promise<void> {
     this.recordingsError.set(null);
-    if (!this.resources.available) {
-      this.recordingsError.set('Ohne Anmeldung ist kein Repository verbunden.');
+    if (!this.canRead()) {
+      this.recordingsError.set('Ohne Sitzung ist kein Repository verbunden.');
       return;
     }
     try {
       await this.launch.ready();
-      const controllerUrl = this.launch.controllerUrl() ?? this.discussion.session.session()?.controllerUrl;
+      const controllerUrl = this.launch.sessionUrl() ?? this.discussion.session.session()?.controllerUrl;
       if (!controllerUrl) {
         // The entry choreo's session is on its way (the effect above reads it then); else none comes.
         if (!this.sessionComing) this.recordings.set([]);
@@ -599,14 +487,11 @@ export class DiscussionPage implements OnInit {
     }
   }
 
-  /** Shows the recording picked; from the timeline's menu it also switches to the discussion. */
-  protected async pickRecording(guid: string, toDiscussion = true): Promise<void> {
+  /** Shows the recording picked, and keeps it in the URL. */
+  protected async pickRecording(guid: string): Promise<void> {
     this.pickerOpen.set(false);
     if (!(await this.showRecording(guid))) return;
-    void this.router.navigate([], {
-      queryParams: { recording: guid, ...(toDiscussion ? { view: 'discussion' } : {}) },
-      queryParamsHandling: 'merge',
-    });
+    void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
 
   /**
@@ -618,13 +503,12 @@ export class DiscussionPage implements OnInit {
     this.recording += 1;
     this.loadingRecording.set(null);
     this.guideLoading.set(false);
-    if (this.player.open()) this.player.close();
+    this.pickerOpen.set(false);
     this.notice.set(null);
     this.ui.resetPosition();
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
-    void this.store.refresh();
     void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
   }
 
@@ -639,8 +523,8 @@ export class DiscussionPage implements OnInit {
     };
     this.loadingRecording.set(guid);
     try {
-      if (!this.resources.available) throw new Error('Ohne Anmeldung ist kein Repository verbunden.');
-      const recording = await loadRecording(guid, this.run, this.queries());
+      if (!this.canRead()) throw new Error('Ohne Sitzung ist kein Repository verbunden.');
+      const recording = await loadRecording(guid, this.run, await this.queries());
       if (run !== this.opening) return false;
       // Shown at once; the sign stays until its portraits, guide and stimuli are there too.
       void this.showImported(recording).finally(settled);
@@ -709,7 +593,7 @@ export class DiscussionPage implements OnInit {
   private async repositoryModerators(text: string): Promise<string[]> {
     try {
       const cast = vttCast(text);
-      if (cast.namesModerator || !cast.personaRefs.length || !this.resources.available) return [];
+      if (cast.namesModerator || !cast.personaRefs.length || !this.canRead()) return [];
       return moderatorRefsFromPersonas(await this.readPersonas(cast.personaRefs));
     } catch {
       return [];
@@ -730,13 +614,13 @@ export class DiscussionPage implements OnInit {
     // A file's own guide (and its tags) wins; `sources` only fills the gap.
     const sources = imported.study.guide ? [] : imported.sources;
     const unread = imported.files.filter((f) => !f.url);
-    if (!this.resources.available) {
+    if (!this.canRead()) {
       const kept = [
         ...(unread.length ? [`${unread.length} Stimuli`] : []),
         ...(sources.length ? ['Leitfaden'] : []),
       ];
       if (kept.length) {
-        this.notice.set(`Ohne Anmeldung nicht aus dem Repository geladen: ${kept.join(', ')}.`);
+        this.notice.set(`Ohne Sitzung nicht aus dem Repository geladen: ${kept.join(', ')}.`);
       }
       this.guideLoading.set(false);
       return;

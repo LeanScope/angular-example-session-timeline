@@ -7,7 +7,6 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -16,7 +15,6 @@ import {
   initialsOf,
   type Guide,
   type GuideBlock,
-  type GuideQuestion,
   type Participant,
   type Transcript,
 } from '../model/study.model';
@@ -112,11 +110,6 @@ import { durationLabel } from '../timeline/time-format';
                         } @else {
                           <p class="meta">Noch nicht besprochen.</p>
                         }
-                      }
-                      @if (analysable()) {
-                        <button type="button" class="analyse" (click)="analyse.emit(q)">
-                          <ds-icon name="chart" /> Auswerten
-                        </button>
                       }
                     </div>
                   }
@@ -373,24 +366,6 @@ import { durationLabel } from '../timeline/time-format';
       height: 100%;
       object-fit: cover;
     }
-    .analyse {
-      display: inline-flex;
-      gap: var(--space-2);
-      align-items: center;
-      align-self: flex-start;
-      margin-top: var(--space-2);
-      padding: var(--space-1) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-pill);
-      background: var(--color-surface);
-      color: var(--color-text);
-      font-size: var(--text-xs);
-      font-weight: 600;
-    }
-    .analyse:hover {
-      border-color: var(--color-accent);
-      color: var(--color-accent);
-    }
     .empty {
       margin: 0;
       padding: var(--space-3);
@@ -407,10 +382,6 @@ export class QuestionSidebar {
   readonly loading = input(false);
   /** The participants, for the portraits in front of their answers. */
   readonly participants = input<readonly Participant[]>([]);
-  /** Shows "Auswerten" under an open question (the Analyse view). */
-  readonly analysable = input(false);
-  /** "Auswerten" was clicked: ask the analysis about this question. */
-  readonly analyse = output<GuideQuestion>();
 
   protected readonly ui = inject(DiscussionUiState);
   protected readonly images = inject(BrokenImages);

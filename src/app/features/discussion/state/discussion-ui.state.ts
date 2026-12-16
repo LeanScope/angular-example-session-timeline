@@ -4,8 +4,6 @@ import type { Clip } from '../model/study.model';
 import { nextTurnOf } from '../model/transcript-mapper';
 import { COMPACT_QUERY, NO_PREVIEW_QUERY, SHORT_QUERY, mediaQuery } from '../shared/media-query';
 
-export type DiscussionView = 'study' | 'discussion' | 'analysis';
-
 /** The vertical zoom: a 2–4-word title per turn, the text on one line, the full text. */
 export const DETAIL_LEVELS = ['Titel', 'Einzeilig', 'Volltext'] as const;
 export type DetailLevel = 0 | 1 | 2;

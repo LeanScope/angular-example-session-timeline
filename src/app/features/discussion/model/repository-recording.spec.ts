@@ -1,7 +1,8 @@
 import { guideFromMarkdown } from './guide-markdown';
 import { matchQuestions } from './question-match';
 import { MODERATOR_TRAIT } from './actor-traits';
-import { missingRecordingQueries, requireRecordingQueries, type RecordingQueries } from './recording-queries';
+import { guidsByKey } from '../../../leanscope/repository-resources.service';
+import { RECORDING_QUERY_KEYS, type RecordingQueries } from './recording-queries';
 import {
   INTERVIEW_GUIDE_TYPE,
   RecordingError,
@@ -305,7 +306,7 @@ describe('withRelationships', () => {
   });
 });
 
-/** The five query guids as the build settings name them (made up). */
+/** The five query guids, as the session's linked resources name them (made up). */
 const RECORDING_QUERIES: RecordingQueries = {
   steps: 'q-steps',
   scenario: 'q-scenario',
@@ -314,18 +315,23 @@ const RECORDING_QUERIES: RecordingQueries = {
   personas: 'q-personas',
 };
 
-describe('recording query settings', () => {
-  it('names the settings that are missing, and refuses to run without them', () => {
-    expect(missingRecordingQueries(RECORDING_QUERIES)).toEqual([]);
-    expect(missingRecordingQueries({ ...RECORDING_QUERIES, steps: ' ', personas: '' })).toEqual([
-      'APP_RECORDING_STEPS_QUERY_GUID',
-      'APP_RECORDING_PERSONAS_QUERY_GUID',
-    ]);
-    expect(missingRecordingQueries(null)).toHaveLength(5);
-    expect(() => requireRecordingQueries({ ...RECORDING_QUERIES, resources: '' })).toThrowError(
-      /APP_RECORDING_RESOURCES_QUERY_GUID/,
+describe('recording queries', () => {
+  const linked = (Object.keys(RECORDING_QUERY_KEYS) as (keyof RecordingQueries)[]).map((name) => ({
+    guid: RECORDING_QUERIES[name],
+    name: `❓${name}`,
+    key: RECORDING_QUERY_KEYS[name],
+    types: ['Query'],
+  }));
+
+  it('are found by their keys among the linked resources', () => {
+    expect(guidsByKey(linked, RECORDING_QUERY_KEYS)).toEqual(RECORDING_QUERIES);
+  });
+
+  it('name the keys the choreo does not link', () => {
+    const without = linked.filter((r) => r.guid !== 'q-steps' && r.guid !== 'q-personas');
+    expect(() => guidsByKey(without, RECORDING_QUERY_KEYS)).toThrowError(
+      /"recording-steps", "recording-personas"/,
     );
-    expect(requireRecordingQueries({ ...RECORDING_QUERIES, steps: ' q-steps ' }).steps).toBe('q-steps');
   });
 });
 

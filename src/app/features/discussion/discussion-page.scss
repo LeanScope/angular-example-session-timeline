@@ -25,34 +25,31 @@
   justify-self: start;
 }
 
-.tabs {
+.recording-switch {
   grid-column: 2;
   display: flex;
   gap: var(--space-1);
-  padding: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.recording-trigger {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  max-width: min(32rem, 50vw);
+  padding-inline: var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--color-surface-sunken);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
 
-  > * {
-    display: inline-flex;
-    gap: var(--space-2);
-    align-items: center;
-    padding: var(--space-1) var(--space-4);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
-    transition:
-      background var(--motion-fast) var(--ease-standard),
-      color var(--motion-fast) var(--ease-standard);
-  }
-
-  > [aria-current='page'] {
-    background: var(--color-surface);
-    color: var(--color-text);
-    box-shadow: var(--elevation-1);
-  }
+.recording-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .top-end {
@@ -63,24 +60,15 @@
   align-items: center;
 }
 
-// Small screens: the header keeps the icons and drops the words.
+// Small screens: a tighter header.
 @media (max-width: 36rem) {
   .top {
     gap: var(--space-2);
     padding-inline: var(--space-3);
   }
 
-  .tabs > * {
+  .recording-trigger {
     padding-inline: var(--space-3);
-  }
-
-  .tab-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 
@@ -106,12 +94,6 @@
     background: color-mix(in oklch, var(--color-danger) 12%, var(--color-surface));
     color: var(--color-danger);
   }
-}
-
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
 }
 
 .discussion-view {
@@ -267,16 +249,6 @@
 }
 
 
-// The Analyse view: the guide on the left, the questions and answers in the rest.
-.discussion-view.analysis {
-  grid-template-columns: var(--left-track) minmax(0, 1fr);
-}
-
-.analysis-main {
-  min-width: 0;
-  min-height: 0;
-}
-
 // Small screen or portrait (DiscussionUiState.compact): the stage only, no sidebars to unfold.
 .discussion-view.compact {
   grid-template-columns: minmax(0, 1fr);
@@ -288,57 +260,4 @@
   .stage {
     padding: var(--space-3);
   }
-}
-
-// Player mode (PlayerService.open): the page covers the window in the dark theme
-// (`data-theme="dark"` on the host), with only the preview, as large as it fits, and the player
-// strip below it. Entering and leaving is a view transition (see `morph`): the theme cross-fades
-// and the preview, named below, grows and shrinks.
-.preview-inner {
-  view-transition-name: player-preview;
-}
-
-:host(.player-mode) {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  height: auto;
-  background: var(--color-bg);
-  color: var(--color-text);
-
-  .top,
-  .banner,
-  .sidebar,
-  .actions,
-  app-discussion-question,
-  app-multitrack-timeline {
-    display: none;
-  }
-
-  .discussion-view {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .stage {
-    gap: var(--space-4);
-    padding: var(--space-6) var(--space-7) var(--space-5);
-    overflow: hidden;
-  }
-
-  .preview-fold {
-    flex: 1;
-    align-items: center;
-    min-height: 0;
-  }
-
-  .preview-inner {
-    overflow: visible;
-  }
-}
-
-.player-close {
-  position: fixed;
-  top: var(--space-3);
-  right: var(--space-3);
-  z-index: 101;
 }

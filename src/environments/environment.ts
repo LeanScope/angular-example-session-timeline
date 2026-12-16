@@ -24,7 +24,7 @@ const fromEnv: LeanScopeEnv = {
 };
 
 export const environment: { leanscope: LeanScopeConfig; app: AppEnv } = {
-  /** App settings from `.env` (APP_BRAND, APP_INGEST_CHOREO_GUID, APP_STUDY_QUERY_GUID). */
+  /** App settings from `.env` (APP_NAME, APP_BRAND, APP_DEMO). */
   app: { ...EMPTY_APP_ENV, ...defined?.app },
 
   leanscope: {
