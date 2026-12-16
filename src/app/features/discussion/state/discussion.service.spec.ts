@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, type LeanScopeConfig } from '../../../leanscope/leanscope.config';
 import { LeanScopeAuthService } from '../../../leanscope/leanscope-auth.service';
+import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
 import { DiscussionService } from './discussion.service';
 import { StudyStore } from './study.store';
 
@@ -95,5 +96,29 @@ describe('DiscussionService.prepare', () => {
     await service.prepare();
     expect(service.prepared()).toBe(false);
     expect(service.session.state()).toBe('error');
+  });
+});
+
+describe('DiscussionService.showRecorded', () => {
+  const transcript = { clips: [], duration: 0 } as never;
+  const moderator = { guid: 'mod', name: 'Ernst', imageUrl: null };
+  afterEach(() => {
+    TestBed.inject(DiscussionService).session.stop();
+    TestBed.inject(LeanScopeLaunch).forget();
+  });
+
+  it('ends a discussion of the page’s own', async () => {
+    const { service } = setup();
+    await service.prepare();
+    service.showRecorded(transcript, moderator);
+    expect(service.session.session()).toBeNull();
+  });
+
+  it('keeps an app’s session: the recording is what it is about', async () => {
+    const { service } = setup();
+    await service.prepare();
+    TestBed.inject(LeanScopeLaunch).locate('?repo=2449&app=reviews');
+    service.showRecorded(transcript, moderator);
+    expect(service.session.session()?.controllerUrl).toBe(CONTROLLER);
   });
 });

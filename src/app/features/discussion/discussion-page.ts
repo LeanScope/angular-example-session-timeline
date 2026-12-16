@@ -370,6 +370,8 @@ export class DiscussionPage implements OnInit {
     () =>
       !!this.discussion.pendingQuestion() &&
       this.slots.asked()?.kind !== 'cast' &&
+      // The hub's own questions (task, recording, back) are answered by the page's controls.
+      !(this.inHub() && this.hub.answersHere()) &&
       !this.widget.available,
   );
 

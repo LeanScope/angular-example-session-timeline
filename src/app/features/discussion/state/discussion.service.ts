@@ -303,12 +303,16 @@ export class DiscussionService {
     return this.session.submit(personaAnswer(question, guids));
   }
 
-  /** Shows a recorded discussion (with its own times) instead of a live session. */
+  /**
+   * Shows a recorded discussion (with its own times) instead of a live session. A discussion of
+   * the page's own ends with it; an app's session (the address names an app) stays: the
+   * recording is what that session is about (its hub, playback and comments run on it).
+   */
   showRecorded(
     transcript: Transcript,
     moderator: { guid: string; name: string; imageUrl: string | null; color?: string | null },
   ): void {
-    this.session.stop();
+    if (!this.launch.address()) this.session.stop();
     this.names.set({ [moderator.guid]: moderator.name });
     this._moderatorImage.set(moderator.imageUrl);
     this._moderatorColor.set(moderator.color ?? null);
