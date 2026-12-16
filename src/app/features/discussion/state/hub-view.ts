@@ -1,6 +1,7 @@
-import { DestroyRef, Injectable, computed, inject, linkedSignal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import type { ChoreoStackFrame } from '../../../leanscope/agent-server.types';
 import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import { HUB_CHOICE_FIELD, backAnswerOf, hubChoiceOf, viewHintOf, type HubOption } from '../model/hub-choice';
 
 /**
  * What the recordings app shows of its one hub session:
@@ -47,6 +48,9 @@ export function viewOf(stack: readonly ChoreoStackFrame[]): HubView | null {
  * once (`expect`) and gives way to the next frame, or to the stack again after
  * `SWITCH_TIMEOUT_MS` when no frame comes (the server refused it and asks again).
  *
+ * Switching is answering the session: `choose()` answers the hub's question, `back()` the task's
+ * `back` facet. Nothing else moves the session from one task to another.
+ *
  * Provided by the page that shows the session.
  */
 @Injectable()
@@ -67,8 +71,52 @@ export class HubViewState {
   /** A switch is on its way (shown already, not yet confirmed by the session). */
   readonly switching = computed(() => this.pending() !== null && this.pending() !== this.running());
 
+  /** The hub's question while it asks, with its options as the server offers them right now. */
+  readonly choice = computed(() => hubChoiceOf(this.session.pendingQuestion()));
+  /** The running task can be left: it asks its `back` facet. */
+  readonly canGoBack = computed(() => backAnswerOf(this.session.pendingQuestion()) !== null);
+  private readonly _submitting = signal<string | null>(null);
+  /** The option (`selectedNeed`), or `back`, being submitted. */
+  readonly submitting = this._submitting.asReadonly();
+  private readonly _error = signal<string | null>(null);
+  /** Why the last switch was not taken. */
+  readonly error = this._error.asReadonly();
+
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+  }
+
+  /**
+   * Answers the hub with `option`: the session enters that task. A disabled option is never
+   * submitted. The view switches at once when the option's title says where it leads.
+   */
+  async choose(option: HubOption): Promise<boolean> {
+    if (option.disabled || this._submitting() || !this.choice()) return false;
+    const hint = viewHintOf(option);
+    return this.answer(option.value, { [HUB_CHOICE_FIELD]: option.value }, hint);
+  }
+
+  /** Leaves the running task for the hub, by answering its `back` facet. */
+  async back(): Promise<boolean> {
+    const answer = backAnswerOf(this.session.pendingQuestion());
+    if (!answer || this._submitting()) return false;
+    return this.answer('back', answer, 'hub');
+  }
+
+  private async answer(what: string, value: Record<string, unknown>, hint: HubView | null): Promise<boolean> {
+    this._error.set(null);
+    this._submitting.set(what);
+    if (hint) this.expect(hint);
+    try {
+      const taken = await this.session.submit(value);
+      if (!taken) {
+        this.pending.set(null);
+        this._error.set(this.session.error() ?? 'Die Auswahl wurde nicht angenommen.');
+      }
+      return taken;
+    } finally {
+      this._submitting.set(null);
+    }
   }
 
   /** Shows `view` now, ahead of the session's `choreo` frame that confirms it. */

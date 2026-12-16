@@ -62,33 +62,6 @@ export class BrandService {
     await this.apply(id);
   }
 
-  /**
-   * Wears the theme a LeanScope session is bound to (agent server 0.200.0: `GET …/theme` and
-   * `theme` frames, never the URL), as far as this app can: a brand pack of the theme's name
-   * (public/brands/<name>/) replaces the build's brand. The theme's own variables style the
-   * server's UI (`--ls-…`), not this app, so they are not applied. `default` means the session is
-   * bound to no theme: the brand stays, as does an unknown name.
-   */
-  async wear(themeName: string): Promise<void> {
-    const id = themeName.trim().toLowerCase();
-    if (!ID.test(id) || id === 'default' || id === this._brand().id || id === this.wearing) return;
-    this.wearing = id;
-    try {
-      // A host's SPA fallback answers a missing file with index.html: only JSON counts.
-      const res = await fetch(`brands/${id}/brand.json`);
-      if (!res.ok) return;
-      await res.json();
-    } catch {
-      return;
-    } finally {
-      if (this.wearing === id) this.wearing = null;
-    }
-    console.info(`[brand] the session wears theme "${id}"`);
-    await this.apply(id);
-  }
-  /** The theme `wear()` is looking up, so a repeated frame does not look again. */
-  private wearing: string | null = null;
-
   async apply(id: string): Promise<void> {
     const brand = await this.loadJson(id);
     this.doc.documentElement.dataset['brand'] = brand.id;

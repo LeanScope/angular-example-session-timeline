@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { ChoreoStackFrame } from '../../../leanscope/agent-server.types';
+import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
 import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
 import { HubViewState, SWITCH_TIMEOUT_MS, viewOf } from './hub-view';
 
@@ -28,14 +28,49 @@ describe('viewOf', () => {
   });
 });
 
+/** The hub's question; `gated`: play and comment wait for a recording. */
+const hubQuestion = (gated: boolean): PendingQuestion => ({
+  guid: 'hub-step',
+  fieldKeys: ['selectedNeed'],
+  required: ['selectedNeed'],
+  schema: {
+    type: 'object',
+    properties: {
+      selectedNeed: {
+        type: 'string',
+        title: 'Was möchtest du tun?',
+        oneOf: [
+          { const: 'need-browse', title: 'Aufnahme wählen', disabled: false },
+          { const: 'need-play', title: 'Abspielen', disabled: gated },
+        ],
+      },
+    },
+  },
+});
+const backQuestion: PendingQuestion = {
+  guid: 'play-step',
+  fieldKeys: ['back'],
+  required: [],
+  schema: { type: 'object', properties: { back: { type: 'boolean' } } },
+};
+
 describe('HubViewState', () => {
   const stack = signal<readonly ChoreoStackFrame[]>([]);
+  const pendingQuestion = signal<PendingQuestion | null>(null);
+  const error = signal<string | null>(null);
+  const submit = vi.fn(async (_answer: Record<string, unknown>) => true);
 
   beforeEach(() => {
     vi.useFakeTimers();
     stack.set([]);
+    pendingQuestion.set(null);
+    error.set(null);
+    submit.mockReset().mockResolvedValue(true);
     TestBed.configureTestingModule({
-      providers: [HubViewState, { provide: LeanScopeSessionService, useValue: { choreoStack: stack } }],
+      providers: [
+        HubViewState,
+        { provide: LeanScopeSessionService, useValue: { choreoStack: stack, pendingQuestion, error, submit } },
+      ],
     });
   });
   afterEach(() => vi.useRealTimers());
@@ -76,5 +111,52 @@ describe('HubViewState', () => {
     vi.advanceTimersByTime(1);
     expect(hub.view()).toBe('hub');
     info.mockRestore();
+  });
+
+  it('answers the hub with the picked option and shows its task at once', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(false));
+    const play = hub.choice()!.options[1];
+
+    expect(await hub.choose(play)).toBe(true);
+    expect(submit).toHaveBeenCalledWith({ selectedNeed: 'need-play' });
+    expect(hub.view()).toBe('play');
+    expect(hub.switching()).toBe(true);
+  });
+
+  it('never submits a disabled option', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(true));
+    expect(await hub.choose(hub.choice()!.options[1])).toBe(false);
+    expect(submit).not.toHaveBeenCalled();
+    expect(hub.view()).toBe('hub');
+  });
+
+  it('goes back to the hub by answering the task’s `back` facet', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB, task('play-recording')]);
+    expect(hub.canGoBack()).toBe(false);
+    pendingQuestion.set(backQuestion);
+    expect(hub.canGoBack()).toBe(true);
+
+    expect(await hub.back()).toBe(true);
+    expect(submit).toHaveBeenCalledWith({ back: true });
+    expect(hub.view()).toBe('hub');
+  });
+
+  it('stays where it is and says why when the session does not take the answer', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(false));
+    submit.mockImplementation(async () => {
+      error.set('Your answer was not accepted (400): disabled option');
+      return false;
+    });
+    expect(await hub.choose(hub.choice()!.options[1])).toBe(false);
+    expect(hub.view()).toBe('hub');
+    expect(hub.error()).toContain('not accepted');
+    expect(hub.submitting()).toBeNull();
   });
 });

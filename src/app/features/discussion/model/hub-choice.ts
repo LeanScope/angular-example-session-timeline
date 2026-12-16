@@ -1,0 +1,82 @@
+import type { AnswerPropertySchema, PendingQuestion } from '../../../leanscope/agent-server.types';
+import type { HubView } from '../state/hub-view';
+
+/**
+ * The hub's question "Was möchtest du tun?" (agent server 0.200.0): a need choice, answered with
+ * `{ selectedNeed: <option const> }`. Each option is an epic the session enters (browse, play,
+ * comment). Options come from the step's schema every time, never from code: the server
+ * recomputes `disabled` every hub round (🚦 Precondition: play and comment wait for a recording).
+ */
+export const HUB_CHOICE_FIELD = 'selectedNeed';
+
+/** The facet a task (play, comment) ends on: answering it goes back to the hub. */
+export const BACK_FIELD = 'back';
+
+export interface HubOption {
+  /** What to submit as `selectedNeed`. */
+  value: string;
+  title: string;
+  description?: string;
+  /** Offered, but not open yet: shown greyed out, never submitted (the server would refuse it). */
+  disabled: boolean;
+}
+
+export interface HubChoice {
+  /** The step that asks. */
+  stepGuid: string;
+  /** The question, as the schema titles it. */
+  prompt: string;
+  options: HubOption[];
+}
+
+/** The hub's choice when `question` is one, else `null`. Pure. */
+export function hubChoiceOf(question: PendingQuestion | null | undefined): HubChoice | null {
+  const field = question?.schema?.properties?.[HUB_CHOICE_FIELD];
+  const entries = field?.oneOf;
+  if (!question || !Array.isArray(entries)) return null;
+  const options = entries
+    .filter((o) => typeof o?.const === 'string' && o.const.trim())
+    .map(
+      (o): HubOption => ({
+        value: o.const as string,
+        title: (typeof o.title === 'string' && o.title.trim()) || (o.const as string),
+        ...(typeof o['description'] === 'string' && o['description'].trim() ? { description: o['description'].trim() } : {}),
+        disabled: o['disabled'] === true,
+      }),
+    );
+  if (!options.length) return null;
+  const prompt = field?.title?.trim() || question.schema?.title?.trim() || question.question?.trim() || 'Was möchtest du tun?';
+  return { stepGuid: question.guid, prompt, options };
+}
+
+/** The answer that leaves a task for the hub, when `question` asks the `back` facet; else `null`. Pure. */
+export function backAnswerOf(question: PendingQuestion | null | undefined): Record<string, unknown> | null {
+  const field = question?.schema?.properties?.[BACK_FIELD];
+  if (!field) return null;
+  return { [BACK_FIELD]: valueFor(field) };
+}
+
+/** A valid value for a `back` field, whatever type the author gave it. */
+function valueFor(field: AnswerPropertySchema): unknown {
+  const option = [...(field.oneOf ?? []), ...(field.anyOf ?? [])].find((o) => o && o['disabled'] !== true && o.const !== undefined);
+  if (option) return option.const;
+  if (field.enum?.length) return field.enum[0];
+  if (field.default !== undefined) return field.default;
+  const types = Array.isArray(field.type) ? field.type : [field.type];
+  if (types.includes('boolean')) return true;
+  if (types.includes('number') || types.includes('integer')) return 1;
+  return 'zurück';
+}
+
+/**
+ * Where an option probably leads, by its title, to show that view while the switch is on its way
+ * (4–6 s). Only a hint: the option's `const` is a need or step guid, not the choreo it enters, and
+ * the next `choreo` frame says what really runs. `null` when the title gives no hint. Pure.
+ */
+export function viewHintOf(option: Pick<HubOption, 'title'>): Exclude<HubView, 'hub'> | null {
+  const title = option.title.toLowerCase();
+  if (/abspiel|anhör|play|listen/.test(title)) return 'play';
+  if (/kommentier|comment/.test(title)) return 'comment';
+  if (/wähl|auswahl|aussuch|durchsuch|browse|pick|choose/.test(title)) return 'browse';
+  return null;
+}

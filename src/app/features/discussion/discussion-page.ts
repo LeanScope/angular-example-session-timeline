@@ -63,7 +63,6 @@ import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-tim
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
 import { HubViewState } from './state/hub-view';
-import { BrandService } from '../../design-system/brand.service';
 
 const STATUS_LABEL: Record<DsStatusState, string> = {
   demo: 'Demo',
@@ -129,7 +128,6 @@ export class DiscussionPage implements OnInit {
   protected readonly ui = inject(DiscussionUiState);
   protected readonly slots = inject(SlotService);
   private readonly widget = inject(SupportWidget);
-  private readonly brand = inject(BrandService);
   /** What the hub session shows (browse, play, comment, hub), from its `choreo` frames. */
   protected readonly hub = inject(HubViewState);
   protected readonly resources = inject(RepositoryResourcesService);
@@ -331,11 +329,6 @@ export class DiscussionPage implements OnInit {
         return this.widget.hide();
       }
       this.widget.show(session.sessionToken);
-    });
-    // The page wears the theme its session is bound to, as far as a brand pack of its name exists.
-    effect(() => {
-      const theme = this.discussion.session.theme()?.name;
-      if (theme) void untracked(() => this.brand.wear(theme));
     });
     // The minimized widget sits next to the place where the current question is answered.
     effect((onCleanup) => {
