@@ -152,6 +152,7 @@
             [busy]="hub.busy() ? hub.pick() : null"
             [disabled]="!hub.canPick() || hub.busy()"
             (picked)="pickRecording($event)"
+            (retry)="reloadRecordings()"
           />
           @if (hub.view() === 'browse' && hub.canGoBack()) {
             <button ds-button variant="ghost" type="button" [disabled]="hub.busy()" (click)="hub.back()">

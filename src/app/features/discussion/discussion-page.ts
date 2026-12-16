@@ -592,6 +592,12 @@ export class DiscussionPage implements OnInit {
     void this.loadRecordings();
   }
 
+  /** Reads the released recordings again, after they could not be read. */
+  protected reloadRecordings(): void {
+    this.recordings.set(null);
+    void this.loadRecordings();
+  }
+
   /**
    * Reads which recordings are released: the published query `released-recordings`, run through
    * the session (launched, or the entry choreo's one the app created). Without one, none.

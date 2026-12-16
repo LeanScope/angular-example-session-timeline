@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { DsSkeleton } from '../../../design-system';
+import { DsButton, DsSkeleton } from '../../../design-system';
 import { formatStart } from '../model/released-recordings';
 import type { RecordingEntry } from '../model/repository-recording';
 
@@ -11,12 +11,13 @@ import type { RecordingEntry } from '../model/repository-recording';
 @Component({
   selector: 'app-recording-tiles',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsSkeleton],
+  imports: [DsButton, DsSkeleton],
   template: `
     <section class="tiles" aria-labelledby="recording-tiles-prompt">
       <h2 id="recording-tiles-prompt">{{ prompt() }}</h2>
       @if (error(); as message) {
         <p class="note" role="alert">{{ message }}</p>
+        <button ds-button variant="secondary" type="button" (click)="retry.emit()">Erneut versuchen</button>
       } @else if (recordings(); as list) {
         @if (list.length) {
           <ul>
@@ -52,7 +53,12 @@ import type { RecordingEntry } from '../model/repository-recording';
   styles: `
     .tiles {
       display: grid;
+      justify-items: start;
       gap: var(--space-4);
+    }
+    .tiles > ul,
+    .tiles > .loading {
+      justify-self: stretch;
     }
     h2 {
       margin: 0;
@@ -120,6 +126,8 @@ export class RecordingTiles {
   /** Nothing asks for a recording yet (the task is on its way). */
   readonly disabled = input(false);
   readonly picked = output<string>();
+  /** The list could not be read: read it again. */
+  readonly retry = output<void>();
 
   protected readonly started = formatStart;
 }

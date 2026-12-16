@@ -19,6 +19,11 @@ import { LeanScopeLaunch } from './leanscope-launch.service';
  * fields. No ad-hoc documents and no private file route: a resource's image comes with its public
  * URL (`image_.fullSizePublicUrl`).
  */
+/** Statuses that say the repository could not be reached right now, not that the read is wrong. */
+const TRANSIENT = new Set([502, 503, 504]);
+/** How long to wait before asking again after such a status: twice, then the error stands. */
+export const RETRY_DELAYS_MS = [400, 1200];
+
 @Injectable({ providedIn: 'root' })
 export class RepositoryResourcesService {
   private readonly config = inject(LEANSCOPE_CONFIG);
@@ -69,9 +74,18 @@ export class RepositoryResourcesService {
     return body.data as T;
   }
 
-  /** A route of the session: its token in the URL authorizes it. */
+  /**
+   * A route of the session: its token in the URL authorizes it. Every route here only reads, so
+   * an answer that says the server could not reach the repository right now (`502`, `503`,
+   * `504`) is asked again, after `RETRY_DELAYS_MS`.
+   */
   private async call(controllerUrl: string, path: string, init: RequestInit = {}): Promise<Response> {
-    const res = await this.fetch(`${controllerUrl}/${path}`, init);
+    let res = await this.fetch(`${controllerUrl}/${path}`, init);
+    for (const delay of RETRY_DELAYS_MS) {
+      if (!TRANSIENT.has(res.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      res = await this.fetch(`${controllerUrl}/${path}`, init);
+    }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
       throw new Error(`The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
