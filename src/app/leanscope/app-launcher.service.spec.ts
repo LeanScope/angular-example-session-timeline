@@ -23,14 +23,14 @@ const refused = (status: number, code: string) => json({ error: { code, message:
  * The agent server's apps routes for app `reviews` in 2449: `choreo=nope` is no epic of its entry,
  * `ghost` is no app, `twins` has two choreos with one ref, `keyless` needs API keys.
  */
-function setup(opts: { signedIn?: boolean; reset?: Response } = {}) {
+function setup(opts: { signedIn?: boolean; reset?: () => Response } = {}) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'DELETE' && url === `${SERVER}/api/v1/apps/reviews/session?repositoryId=2449`) {
-      return opts.reset ?? json({ sessionScenarioGuid: 's-1', deleted: true });
+      return opts.reset?.() ?? json({ sessionScenarioGuid: 's-1', deleted: true });
     }
     const app = url.match(/\/api\/v1\/apps\/([^/]+)\/launch$/)?.[1];
     if (method === 'POST' && app) {
@@ -95,7 +95,7 @@ describe('AppLauncher', () => {
   });
 
   it('launches anyway when there is nothing to start over', async () => {
-    for (const reset of [refused(403, 'no-account-session'), refused(409, 'not-account-scoped')]) {
+    for (const reset of [() => refused(403, 'no-account-session'), () => refused(409, 'not-account-scoped')]) {
       TestBed.resetTestingModule();
       const { redirect, launcher, launch } = setup({ reset });
       launch.locate('?repo=2449&app=reviews&resetSession=1');
@@ -104,11 +104,24 @@ describe('AppLauncher', () => {
     }
   });
 
-  it('does not launch when starting over failed', async () => {
-    const { calls, redirect, launcher, launch } = setup({ reset: refused(502, 'reset-incomplete') });
+  it('deletes again while the session record is only partly deleted', async () => {
+    let left = 2;
+    const { calls, redirect, launcher, launch } = setup({
+      reset: () => (left-- > 0 ? refused(502, 'reset-incomplete') : json({ sessionScenarioGuid: 's-1', deleted: true })),
+    });
     launch.locate('?repo=2449&app=reviews&resetSession=1');
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    expect(await launcher.open()).toBe(true);
+    expect(calls.map((c) => c.method)).toEqual(['DELETE', 'DELETE', 'DELETE', 'POST']);
+    expect(redirect).toHaveBeenCalledWith(ADDRESS);
+  });
+
+  it('does not launch when starting over failed', async () => {
+    const { calls, redirect, launcher, launch } = setup({ reset: () => refused(502, 'reset-incomplete') });
+    launch.locate('?repo=2449&app=reviews&resetSession=1');
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
     expect(await launcher.open()).toBe(false);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(3);
     expect(redirect).not.toHaveBeenCalled();
     expect(launcher.error()).toContain('502');
   });

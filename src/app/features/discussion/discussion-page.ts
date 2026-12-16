@@ -19,7 +19,9 @@ import { Router } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-system';
 import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.config';
 import { RepositoryResourcesService, isUnreachableRead } from '../../leanscope/repository-resources.service';
-import { AppLauncher } from '../../leanscope/app-launcher.service';
+import { AppLauncher, type LaunchTarget } from '../../leanscope/app-launcher.service';
+import { APP_URL_PARAMS, appAddressParams } from '../../leanscope/app-address';
+import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { SupportWidget } from '../../leanscope/ui/support-widget';
 import { APP_ENV } from '../app-env';
@@ -471,6 +473,12 @@ export class DiscussionPage implements OnInit {
       (this.appPicked() || !!this.launch.choreoScenarioGuid());
     // The recordings to choose from (top bar, ⋮ menu), whatever is shown first.
     void this.loadRecordings();
+    // `resetSession=1`: start the app's session over (also with a token this tab still holds,
+    // e.g. coming back from the login that "Sitzung neu starten" asked for). Leaves the page.
+    if (!this.isDemo() && this.launch.address()?.resetSession && this.auth.signedIn()) {
+      void this.launcher.open();
+      return;
+    }
     if (this.isDemo()) {
       void this.loadDemo(this.demoName()!);
     } else if (recording && !this.launch.address()) {
@@ -599,6 +607,7 @@ export class DiscussionPage implements OnInit {
    */
   protected readonly unreachable = signal(false);
   protected readonly launcher = inject(AppLauncher);
+  private readonly auth = inject(LeanScopeAuthService);
 
   /** Notes a failed read: one the session can no longer make offers to start it over. */
   private noteReadFailure(err: unknown): void {
@@ -609,11 +618,26 @@ export class DiscussionPage implements OnInit {
    * Starts the app's session over: deletes the user's own session of the app and launches it
    * again, which leaves the page for the new session's address. The pick is gone with it.
    */
-  protected restartSession(): void {
+  protected async restartSession(): Promise<void> {
     const target = this.launcher.addressTarget();
     if (!target) return;
     const { choreo: _choreo, ...app } = target;
-    void this.launcher.open({ ...app, resetSession: true });
+    const restart: LaunchTarget = { ...app, resetSession: true };
+    // Starting over needs the user's login (a launch token alone may not): sign in first, and
+    // come back to the address that starts over (`resetSession=1`, see `ngOnInit`).
+    if (!this.auth.signedIn()) return this.signInToRestart(restart);
+    const leaving = await this.launcher.open(restart);
+    if (!leaving && !this.auth.signedIn()) this.signInToRestart(restart);
+  }
+
+  /** To the login, back to the app's address with `resetSession=1` afterwards. */
+  private signInToRestart(target: LaunchTarget): void {
+    const params = {
+      ...appAddressParams({ repositoryId: Number(target.repositoryId), app: target.app }),
+      [APP_URL_PARAMS.resetSession]: '1',
+    };
+    const returnUrl = this.router.serializeUrl(this.router.createUrlTree(['/'], { queryParams: params }));
+    void this.router.navigate(['/login'], { queryParams: { returnUrl } });
   }
 
   /** Reads the released recordings again, after they could not be read. */

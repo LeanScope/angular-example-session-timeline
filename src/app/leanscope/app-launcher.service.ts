@@ -29,6 +29,9 @@ export interface LaunchTarget {
  * session. With a login the user always gets the same session back, created on the first launch
  * and resumed afterwards; whether it was (`joined`) makes no difference here.
  */
+/** How often a reset is asked while the server reports the session record partly deleted. */
+const RESET_ATTEMPTS = 3;
+
 @Injectable({ providedIn: 'root' })
 export class AppLauncher {
   private readonly launch = inject(LeanScopeLaunch);
@@ -85,10 +88,25 @@ export class AppLauncher {
     }
   }
 
-  /** Start over: the user's own session of the app goes; nothing to delete is no error. */
+  /** Deletes the user's own session of the app, again while the server reports it incomplete. */
+  private async deleteOwnSession(target: LaunchTarget, attempts = RESET_ATTEMPTS) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.apps.reset(target.app, target.repositoryId);
+      } catch (err) {
+        if (!(err instanceof AppsError && err.code === 'reset-incomplete') || attempt >= attempts) throw err;
+        console.info(`[launch] app "${target.app}": session only partly deleted, deleting again (${attempt + 1}/${attempts})`);
+      }
+    }
+  }
+
+  /**
+   * Start over: the user's own session of the app goes; nothing to delete is no error. A record
+   * only partly deleted (`reset-incomplete`) is deleted again, as the server advises.
+   */
   private async reset(target: LaunchTarget): Promise<void> {
     try {
-      const { deleted } = await this.apps.reset(target.app, target.repositoryId);
+      const { deleted } = await this.deleteOwnSession(target);
       console.info(`[launch] app "${target.app}": own session ${deleted ? 'deleted' : 'was not there'}, starting over`);
     } catch (err) {
       // No session of the user's own (403), or the app keeps none per account (409): launch as is.
