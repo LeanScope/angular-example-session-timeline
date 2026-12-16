@@ -1,7 +1,15 @@
 import { DestroyRef, Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import type { ChoreoStackFrame } from '../../../leanscope/agent-server.types';
 import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
-import { HUB_CHOICE_FIELD, backAnswerOf, hubChoiceOf, viewHintOf, type HubOption } from '../model/hub-choice';
+import {
+  HUB_CHOICE_FIELD,
+  RECORDING_FIELD,
+  backAnswerOf,
+  hubChoiceOf,
+  recordingAskedBy,
+  viewHintOf,
+  type HubOption,
+} from '../model/hub-choice';
 
 /**
  * What the recordings app shows of its one hub session:
@@ -75,6 +83,11 @@ export class HubViewState {
   readonly choice = computed(() => hubChoiceOf(this.session.pendingQuestion()));
   /** The running task can be left: it asks its `back` facet. */
   readonly canGoBack = computed(() => backAnswerOf(this.session.pendingQuestion()) !== null);
+  /**
+   * The browse task asks for a recording: the one picked so far (`null`: none yet); `undefined`
+   * while nothing asks for one.
+   */
+  readonly recordingAsked = computed(() => recordingAskedBy(this.session.pendingQuestion()));
   private readonly _submitting = signal<string | null>(null);
   /** The option (`selectedNeed`), or `back`, being submitted. */
   readonly submitting = this._submitting.asReadonly();
@@ -101,6 +114,12 @@ export class HubViewState {
     const answer = backAnswerOf(this.session.pendingQuestion());
     if (!answer || this._submitting()) return false;
     return this.answer('back', answer, 'hub');
+  }
+
+  /** Answers the browse task with the recording `guid`; false when it asks for none. */
+  async pickRecording(guid: string): Promise<boolean> {
+    if (this.recordingAsked() === undefined || this._submitting()) return false;
+    return this.answer('recording', { [RECORDING_FIELD]: guid }, null);
   }
 
   private async answer(what: string, value: Record<string, unknown>, hint: HubView | null): Promise<boolean> {

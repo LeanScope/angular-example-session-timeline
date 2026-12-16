@@ -261,3 +261,79 @@
     padding: var(--space-3);
   }
 }
+
+// The hub session's question (what to do next), or the way back to it, above the stage.
+.hub-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+
+  app-hub-switcher {
+    flex: 1;
+  }
+
+  .error {
+    font-size: var(--text-sm);
+    color: var(--color-danger, inherit);
+  }
+}
+
+.hub-status {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+// Player mode (PlayerService.open): the page covers the window in the dark theme
+// (`data-theme="dark"` on the host), with only the preview, as large as it fits, and the player
+// strip below it. Entering and leaving is a view transition (see `morph`): the theme cross-fades
+// and the preview, named below, grows and shrinks.
+.preview-inner {
+  view-transition-name: player-preview;
+}
+
+:host(.player-mode) {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  height: auto;
+  background: var(--color-bg);
+  color: var(--color-text);
+
+  .top,
+  .banner,
+  .sidebar,
+  .actions,
+  .hub-bar,
+  app-discussion-question,
+  app-multitrack-timeline {
+    display: none;
+  }
+
+  .discussion-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage {
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-7) var(--space-5);
+    overflow: hidden;
+  }
+
+  .preview-fold {
+    flex: 1;
+    align-items: center;
+    min-height: 0;
+  }
+
+  .preview-inner {
+    overflow: visible;
+  }
+}
+
+.player-close {
+  position: fixed;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 101;
+}

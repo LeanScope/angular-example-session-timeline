@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { DsButton, DsIcon, DsSkeleton } from '../../../design-system';
+import { formatStart } from '../model/released-recordings';
 import type { RecordingEntry } from '../model/repository-recording';
 
 /**
- * Lists the released recordings to open one. The page reads the list from the entry choreo's
- * session (its first `inventory` event) and hands it in; `null` means it is still being read.
+ * Lists the released recordings to open one, with when each started (in local time). The page
+ * reads the list with the published query `released-recordings` and hands it in; `null` means
+ * it is still being read.
  */
 @Component({
   selector: 'app-recording-picker',
@@ -33,7 +35,13 @@ import type { RecordingEntry } from '../model/repository-recording';
                   [attr.aria-current]="recording.guid === current() ? 'true' : null"
                   (click)="picked.emit(recording.guid)"
                 >
-                  <ds-icon name="message" /> <span>{{ recording.title }}</span>
+                  <ds-icon name="message" />
+                  <span class="entry">
+                    <span>{{ recording.title }}</span>
+                    @if (recording.start) {
+                      <time class="start" [attr.datetime]="recording.start">{{ started(recording.start) }}</time>
+                    }
+                  </span>
                 </button>
               </li>
             }
@@ -109,6 +117,15 @@ import type { RecordingEntry } from '../model/repository-recording';
       cursor: pointer;
     }
     li button:hover,
+    .entry {
+      display: grid;
+      gap: var(--space-1);
+      text-align: left;
+    }
+    .start {
+      font-size: var(--text-sm);
+      color: var(--color-muted);
+    }
     li button.current {
       background: var(--color-surface-sunken);
     }
@@ -135,4 +152,6 @@ export class RecordingPicker {
 
   readonly picked = output<string>();
   readonly closed = output<void>();
+
+  protected readonly started = formatStart;
 }

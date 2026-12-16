@@ -34,8 +34,8 @@ import type { PersonaRow } from './repository-personas';
  * - A resource without a file is the turn's topic: its `description` lists the guide questions.
  * - The guide is a resource the scenario attaches that `IS` an `📋 Interview Guide`.
  *
- * Which recordings are offered is not read here: the entry choreo's session sends the released
- * ones in its first `inventory` event (`released-recordings.ts`). A recording is read with the
+ * Which recordings are offered is not read here: the published query `released-recordings` lists
+ * the released ones (`released-recordings.ts`). A recording is read with the
  * published queries of `RecordingQueries`, in three waves (`loadRecording`).
  */
 
@@ -45,10 +45,11 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The predicates by which a step names what was on screen and its topic. */
 const STEP_RESOURCE = new Set(['HAS', 'REFERENCES']);
 
-/** A recording to offer: its scenario guid and title. */
+/** A recording to offer: its scenario guid, title and (ISO, when known) when it started. */
 export interface RecordingEntry {
   guid: string;
   title: string;
+  start?: string;
 }
 
 export interface RecordingScenarioRow {

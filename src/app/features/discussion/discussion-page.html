@@ -137,17 +137,51 @@
   </aside>
 
   <section class="stage" aria-label="Diskussion">
+    <!-- The hub session: what to do next, or the way back to that question. -->
+    @if (inHub()) {
+      <div class="hub-bar">
+        @if (hub.choice(); as choice) {
+          <app-hub-switcher
+            [choice]="choice"
+            [submitting]="hub.submitting()"
+            [error]="hub.error()"
+            (picked)="hub.choose($event)"
+          />
+        } @else if (hub.canGoBack()) {
+          <button
+            ds-button
+            variant="secondary"
+            type="button"
+            [disabled]="!!hub.submitting()"
+            (click)="hub.back()"
+          >
+            <ds-icon name="back" /> Zurück zur Übersicht
+          </button>
+          @if (hub.error(); as error) {
+            <span class="error" role="alert">{{ error }}</span>
+          }
+        } @else if (hub.switching()) {
+          <span class="hub-status" aria-live="polite">Einen Moment …</span>
+        }
+      </div>
+    }
+
     <!-- Folds away like the sidebars (see .preview-fold); only gone without room for it. -->
-    @if (!ui.previewHidden()) {
+    @if (previewShown()) {
       <div
+        #previewFold
         class="preview-fold"
         id="panelroom-preview"
-        [class.closed]="!ui.previewOpen()"
-        [attr.aria-hidden]="!ui.previewOpen()"
-        [attr.inert]="ui.previewOpen() ? null : ''"
+        [class.closed]="!previewOpen()"
+        [attr.aria-hidden]="!previewOpen()"
+        [attr.inert]="previewOpen() ? null : ''"
       >
         <div class="preview-inner">
           <app-panelroom-preview
+            [style.zoom]="previewZoom()"
+            [bubbleLines]="previewLines()"
+            [interactive]="!player.open()"
+            [voiceLevel]="player.open() ? player.level : null"
             [participants]="discussion.participants()"
             [transcript]="transcript()"
             [guide]="store.guide()"
@@ -191,13 +225,14 @@
       [moderatorColor]="discussion.moderatorColor()"
       [moderatorRole]="discussion.moderatorRole()"
       [playLabel]="playLabel()"
-      [playDisabled]="hasClips() || startDisabled()"
+      [playDisabled]="hasClips() ? player.missing().length > 0 : startDisabled()"
       [restartDisabled]="startDisabled()"
       [cast]="timelineCast()"
       (castPick)="pickCast($event)"
       (castRemove)="discussion.removeParticipant($event)"
       (castSubmit)="submitCast($event)"
       (play)="play()"
+      (rewind)="player.seek(0)"
       (restart)="startDiscussion()"
       (dropped)="drop($event)"
       (stimulusMoved)="moveStimulus($event)"
@@ -205,6 +240,15 @@
       (importVtt)="pickVtt()"
       (openRecording)="openRecordingPicker()"
     />
+
+    @if (player.open()) {
+      <app-player-strip
+        [blocks]="blocks()"
+        [transcript]="transcript()"
+        [participants]="discussion.participants()"
+        [moderatorImage]="discussion.moderatorImage()"
+      />
+    }
   </section>
 
   <aside
@@ -229,3 +273,18 @@
     </div>
   </aside>
 </div>
+
+@if (player.open()) {
+  <button
+    ds-button
+    variant="ghost"
+    size="icon"
+    type="button"
+    class="player-close"
+    title="Player schließen (Esc)"
+    aria-label="Player schließen"
+    (click)="closePlayer()"
+  >
+    <ds-icon name="close" />
+  </button>
+}

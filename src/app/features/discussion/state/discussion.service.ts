@@ -207,7 +207,7 @@ export class DiscussionService {
   /**
    * Creates the entry choreo's session without opening its start gate (`autoStart: false`, or the
    * picked app's launch, which waits there too). Nothing runs yet, but what the session sends
-   * first can be read: the released recordings in its `inventory` event. `start()` and
+   * first can be read: the repository, through its published queries. `start()` and
    * `launchApp()` then open this session instead of creating another one.
    *
    * Does nothing when a session is already there or on its way.

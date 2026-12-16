@@ -5,7 +5,7 @@ import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { RepositoryResourcesService } from '../../leanscope/repository-resources.service';
 import { RECORDING_QUERY_KEYS } from './model/recording-queries';
 import { loadRecording, type RecordingStepRow } from './model/repository-recording';
-import { ReleasedRecordingsService } from './state/released-recordings.service';
+import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
 import { RecordingPicker } from './ui/recording-picker';
 
 /**
@@ -13,7 +13,8 @@ import { RecordingPicker } from './ui/recording-picker';
  * 0.200.0 hub contract changes it (tasks/todo-hub-app-contract-0200.md, step 0):
  *
  *   LeanScope opens the app with `?sessionToken=` → the released recordings come from the
- *   session → the picker lists them → a picked recording loads through the `recording-*`
+ *   published query `released-recordings` (0.200.0; was the session's `inventory` frame) → the
+ *   picker lists them → a picked recording loads through the `recording-*`
  *   queries, found by key and run on the session token, never with a login.
  *
  * When the contract changes a part of this on purpose, change that part here with it.
@@ -36,7 +37,7 @@ const config: LeanScopeConfig = {
 
 /** The guid of each recording query, as the choreo links it under its key. */
 const QUERY_GUID: Record<string, string> = Object.fromEntries(
-  Object.values(RECORDING_QUERY_KEYS).map((key) => [key, `guid-${key}`]),
+  [...Object.values(RECORDING_QUERY_KEYS), RELEASED_QUERY_KEY].map((key) => [key, `guid-${key}`]),
 );
 const KEY_OF = Object.fromEntries(Object.entries(QUERY_GUID).map(([key, guid]) => [guid, key]));
 
@@ -59,6 +60,14 @@ const STEPS: RecordingStepRow[] = [
 
 /** The data each recording query answers, by key. */
 const ANSWERS: Record<string, (variables: Record<string, unknown>) => unknown> = {
+  // The server fills the query's variable from the hub's Inventory; the app sends nothing.
+  'released-recordings': () => ({
+    uxmData: {
+      scenarios: [
+        { _guid: RECORDING, title: 'Runde 1 · Session', startTime: { year: 2026, month: 12, day: 1, time: { hour: 14, minute: 22, second: 50 } } },
+      ],
+    },
+  }),
   'recording-steps': () => ({ uxmData: { scenarioSteps: STEPS } }),
   'recording-scenario': () => ({ uxmData: { scenarios: [{ guid: RECORDING, title: 'Runde 1 · Session' }] } }),
   // The second turn shows a stimulus.
@@ -84,30 +93,8 @@ const ANSWERS: Record<string, (variables: Record<string, unknown>) => unknown> =
   }),
 };
 
-/** The session's first `inventory` frame: which recordings the editor released. */
-const INVENTORY = {
-  rows: [
-    {
-      facetGuid: 'facet-released',
-      label: '⏺️ Released recordings',
-      values: { availableSessions: [RECORDING] },
-      schema: {
-        properties: {
-          availableSessions: { items: { oneOf: [{ const: RECORDING, title: 'Runde 1 · Session' }] } },
-        },
-      },
-    },
-  ],
-};
-
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-
-const sse = (...frames: { event: string; data: unknown }[]) =>
-  new Response(frames.map((f) => `event: ${f.event}\ndata: ${JSON.stringify(f.data)}\n\n`).join(''), {
-    status: 200,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
 
 function setup() {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -117,7 +104,6 @@ function setup() {
     if (url === `${SESSION}/config`) {
       return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 2449, app: { _guid: 'app-1', title: 'Aufnahmen' } });
     }
-    if (url === `${SESSION}/events`) return sse({ event: 'actors', data: { actors: [] } }, { event: 'inventory', data: INVENTORY });
     if (url === `${SESSION}/choreo/resources`) {
       return json({
         resources: Object.entries(QUERY_GUID).map(([key, guid]) => ({ guid, name: `❓${key}`, key, types: ['Query'] })),
@@ -156,23 +142,27 @@ describe('the recordings app, launched from LeanScope (0.16.0 behaviour)', () =>
     expect(launch.repositoryId()).toBe('2449');
     expect(launch.app()?._guid).toBe('app-1');
 
-    // 2. The released recordings, from the session's first `inventory` frame.
-    const recordings = await TestBed.inject(ReleasedRecordingsService).read(launch.sessionUrl()!);
-    expect(recordings).toEqual([{ guid: RECORDING, title: 'Runde 1 · Session' }]);
+    // 2. The released recordings, from the published query `released-recordings`, run with `{}`.
+    const resources = TestBed.inject(RepositoryResourcesService);
+    const { released } = await resources.guidsOf({ released: RELEASED_QUERY_KEY });
+    const recordings = releasedFromQuery(await resources.run(released, {}));
+    expect(recordings).toEqual([{ guid: RECORDING, title: 'Runde 1 · Session', start: '2026-12-01T14:22:50.000Z' }]);
+    const listing = calls.find((c) => c.url === `${SESSION}/queries/${released}`);
+    expect(JSON.parse(String(listing?.init?.body))).toEqual({ variables: {} });
 
     // 3. The picker lists them.
     const picker = TestBed.createComponent(RecordingPicker);
     picker.componentRef.setInput('recordings', recordings);
     await picker.whenStable();
     const buttons = [...(picker.nativeElement as HTMLElement).querySelectorAll('li button')];
-    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Runde 1 · Session']);
+    expect(buttons[0].querySelector('.entry > span')?.textContent?.trim()).toBe('Runde 1 · Session');
+    expect(buttons[0].querySelector('time')?.getAttribute('datetime')).toBe('2026-12-01T14:22:50.000Z');
     let picked: string | undefined;
     picker.componentInstance.picked.subscribe((guid) => (picked = guid));
     (buttons[0] as HTMLButtonElement).click();
     expect(picked).toBe(RECORDING);
 
     // 4. The picked recording loads through the `recording-*` queries, found by key.
-    const resources = TestBed.inject(RepositoryResourcesService);
     const queries = await resources.guidsOf(RECORDING_QUERY_KEYS);
     const recording = await loadRecording(picked!, (q, v) => resources.run(q, v), queries);
     expect(recording.transcript.clips.map((c) => c.text)).toEqual(STEPS.map((s) => s.line));
@@ -182,7 +172,7 @@ describe('the recordings app, launched from LeanScope (0.16.0 behaviour)', () =>
     // Every read went through the session's routes, none with a login.
     const reads = calls.filter((c) => c.url.includes('/queries/'));
     expect(new Set(reads.map((c) => KEY_OF[c.url.split('/').at(-1)!]))).toEqual(
-      new Set(Object.values(RECORDING_QUERY_KEYS)),
+      new Set([...Object.values(RECORDING_QUERY_KEYS), RELEASED_QUERY_KEY]),
     );
     for (const call of calls) {
       expect(call.url.startsWith(`${SESSION}/`)).toBe(true);

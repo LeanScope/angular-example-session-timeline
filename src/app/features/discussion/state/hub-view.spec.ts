@@ -125,6 +125,24 @@ describe('HubViewState', () => {
     expect(hub.switching()).toBe(true);
   });
 
+  it('answers the browse task with the recording picked, and only while it asks for one', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB, task('pick-recording')]);
+    expect(hub.recordingAsked()).toBeUndefined();
+    expect(await hub.pickRecording('rec-1')).toBe(false);
+
+    pendingQuestion.set({
+      guid: 'browse-step',
+      fieldKeys: ['selectedRecording'],
+      required: ['selectedRecording'],
+      schema: { type: 'object', properties: { selectedRecording: { type: 'string' } } },
+      prefill: { selectedRecording: 'rec-0' },
+    });
+    expect(hub.recordingAsked()).toBe('rec-0');
+    expect(await hub.pickRecording('rec-1')).toBe(true);
+    expect(submit).toHaveBeenCalledWith({ selectedRecording: 'rec-1' });
+  });
+
   it('never submits a disabled option', async () => {
     const hub = TestBed.inject(HubViewState);
     stack.set([HUB]);

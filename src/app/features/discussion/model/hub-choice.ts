@@ -29,6 +29,23 @@ export interface HubChoice {
   options: HubOption[];
 }
 
+/** The browse task's field: the recording picked (`{ selectedRecording: guid }`). */
+export const RECORDING_FIELD = 'selectedRecording';
+
+/**
+ * When `question` asks for a recording (the browse task): the one picked so far, from the
+ * question's prefill or its field's `default` (`null` for none yet). `undefined` when it asks
+ * for something else. Pure.
+ */
+export function recordingAskedBy(question: PendingQuestion | null | undefined): string | null | undefined {
+  const field = question?.schema?.properties?.[RECORDING_FIELD];
+  if (!question || !field) return undefined;
+  for (const value of [question.prefill?.[RECORDING_FIELD], field.default]) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return null;
+}
+
 /** The hub's choice when `question` is one, else `null`. Pure. */
 export function hubChoiceOf(question: PendingQuestion | null | undefined): HubChoice | null {
   const field = question?.schema?.properties?.[HUB_CHOICE_FIELD];

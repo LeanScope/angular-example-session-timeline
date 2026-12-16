@@ -2,13 +2,18 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
   OnInit,
+  afterNextRender,
+  afterRenderEffect,
   computed,
   effect,
   inject,
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-system';
@@ -40,7 +45,6 @@ import {
   type RecordingEntry,
   type RepositoryRecording,
 } from './model/repository-recording';
-import { ReleasedRecordingsService } from './state/released-recordings.service';
 import { RecordingPicker } from './ui/recording-picker';
 import {
   type PersonaRow,
@@ -62,7 +66,24 @@ import { ZONE_LABEL, type DropZone } from './model/drop-zones';
 import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-timeline';
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
+import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
 import { HubViewState } from './state/hub-view';
+import { PlayerService } from './player/player.service';
+import { PlayerStrip } from './player/player-strip';
+import { SpeechQueue } from './player/speech-queue';
+import { HubSwitcher } from './ui/hub-switcher';
+
+/**
+ * The Panelroom preview at zoom 1, roughly: its width, its height without the speech bubble, and
+ * the height of one bubble line. Player mode scales it up to the width and gives the height left
+ * to the bubble, so long turns need no scrolling.
+ */
+const PREVIEW_WIDTH_REM = 48;
+const PREVIEW_FRAME_REM = 9.75;
+const BUBBLE_LINE_REM = 1.5;
+/** The bubble's lines outside player mode, and the fewest and most in it. */
+const BUBBLE_LINES = 3;
+const PLAYER_BUBBLE_LINES = { min: 5, max: 14 };
 
 const STATUS_LABEL: Record<DsStatusState, string> = {
   demo: 'Demo',
@@ -92,10 +113,25 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     MultitrackTimeline,
     PanelroomPreview,
     PersonaDetail,
+    PlayerStrip,
     QuestionSidebar,
     RecordingPicker,
+    HubSwitcher,
   ],
-  providers: [StudyStore, DiscussionService, DiscussionUiState, SlotService, HubViewState],
+  providers: [
+    StudyStore,
+    DiscussionService,
+    DiscussionUiState,
+    SlotService,
+    HubViewState,
+    SpeechQueue,
+    PlayerService,
+  ],
+  host: {
+    '[class.player-mode]': 'player.open()',
+    '[attr.data-theme]': "player.open() ? 'dark' : null",
+    '(document:keydown.escape)': 'closePlayer()',
+  },
   templateUrl: './discussion-page.html',
   styleUrl: './discussion-page.scss',
 })
@@ -128,10 +164,18 @@ export class DiscussionPage implements OnInit {
   protected readonly ui = inject(DiscussionUiState);
   protected readonly slots = inject(SlotService);
   private readonly widget = inject(SupportWidget);
+  /** Plays a repository recording in its personas' voices, through the app's own session. */
+  protected readonly player = inject(PlayerService);
+  private readonly injector = inject(Injector);
+  private readonly previewFold = viewChild<ElementRef<HTMLElement>>('previewFold');
   /** What the hub session shows (browse, play, comment, hub), from its `choreo` frames. */
   protected readonly hub = inject(HubViewState);
+  /**
+   * The page runs an app's hub session: the URL names the app, and the session reported which of
+   * its tasks runs (a `choreo` frame came). A choreo running alone sends such frames too.
+   */
+  protected readonly inHub = computed(() => !this.isDemo() && !!this.launch.address() && this.hub.view() !== null);
   protected readonly resources = inject(RepositoryResourcesService);
-  private readonly released = inject(ReleasedRecordingsService);
   /** Runs a published query through the session (launched, or the adopted entry session). */
   private readonly run: RunPublished = (query, variables) => this.resources.run(query, variables);
 
@@ -159,7 +203,7 @@ export class DiscussionPage implements OnInit {
   protected readonly guideLoading = signal(false);
   /**
    * Signed in without a session LeanScope launched: the entry choreo's session is created with
-   * the page (launched, or only prepared), and the released recordings come with it.
+   * the page (launched, or only prepared), and the repository is read through it.
    */
   private sessionComing = false;
   /**
@@ -277,12 +321,19 @@ export class DiscussionPage implements OnInit {
     () => this.recorded() || this.discussion.running() || this.missing().length > 0,
   );
   /**
-   * The accent Play button starts the discussion. Playing a discussion back (in the personas'
-   * voices) comes back with the hub's play task (`/speak`); until then it is off once there are phrases.
+   * The accent Play button starts the discussion; once there are phrases, it plays them in the
+   * personas' voices (`/speak` on the app's own session).
    */
-  protected readonly playLabel = computed(() =>
-    this.hasClips() ? 'Abspielen ist in dieser Version nicht verfügbar' : 'Diskussion starten',
-  );
+  protected readonly playLabel = computed(() => {
+    if (!this.hasClips()) return 'Diskussion starten';
+    const missing = this.player.missing();
+    return missing.length ? `Abspielen braucht noch: ${missing.join('; ')}` : 'Diskussion abspielen';
+  });
+  /** Player mode always shows the preview, and as large as it fits (see `previewZoom`). */
+  protected readonly previewShown = computed(() => this.player.open() || !this.ui.previewHidden());
+  protected readonly previewOpen = computed(() => this.player.open() || this.ui.previewOpen());
+  protected readonly previewZoom = signal(1);
+  protected readonly previewLines = signal(BUBBLE_LINES);
 
   /**
    * The session's question as a form under the discussion: only when it asks for something the
@@ -300,20 +351,14 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
-    // Signed in, the entry choreo's session comes a moment after the page (`launchApp`,
-    // `prepare`). Its first `inventory` event says which recordings are released, so read them
-    // once it is there; if it can't be created, say so instead of loading forever.
+    // In the hub, the browse task asks for a recording: the list opens, and the one picked so
+    // far (its prefill) is shown. The address never drives which recording that is.
     effect(() => {
-      const controllerUrl = this.discussion.session.session()?.controllerUrl;
-      const failed = this.discussion.session.state() === 'error' && !controllerUrl;
+      const asked = this.hub.recordingAsked();
+      if (!this.inHub() || asked === undefined) return;
       untracked(() => {
-        if (this.launch.controllerUrl()) return;
-        if (controllerUrl) void this.loadRecordings();
-        else if (failed && this.sessionComing && this.recordings() === null) {
-          this.recordingsError.set(
-            `Die freigegebenen Aufzeichnungen konnten nicht gelesen werden: ${this.discussion.session.error() ?? 'keine Sitzung'}`,
-          );
-        }
+        if (asked && asked !== this.shownRecording() && asked !== this.loadingRecording()) void this.showRecording(asked);
+        if (!this.pickerOpen()) this.openRecordingPicker();
       });
     });
     inject(DestroyRef).onDestroy(() => {
@@ -325,7 +370,9 @@ export class DiscussionPage implements OnInit {
     effect(() => {
       const session = this.discussion.session.session();
       // A prepared session (created only to read what it sends first) has nothing to say yet.
-      if (!session?.sessionToken || this.recorded() || this.discussion.prepared()) {
+      // A recording shown has no chat of its own, unless the hub session shows it and still talks.
+      const quiet = this.recorded() && !this.inHub();
+      if (!session?.sessionToken || quiet || this.player.open() || this.discussion.prepared()) {
         return this.widget.hide();
       }
       this.widget.show(session.sessionToken);
@@ -345,6 +392,32 @@ export class DiscussionPage implements OnInit {
       find();
       onCleanup(() => cancelAnimationFrame(frame));
     });
+    // Player mode: the preview grows until it fills the room above the strip.
+    afterRenderEffect((onCleanup) => {
+      const fold = this.previewFold()?.nativeElement;
+      if (!this.player.open() || !fold || typeof ResizeObserver === 'undefined') {
+        this.previewZoom.set(1);
+        this.previewLines.set(BUBBLE_LINES);
+        return;
+      }
+      const fit = () => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const width = fold.clientWidth / rem;
+        const height = fold.clientHeight / rem;
+        const { min, max } = PLAYER_BUBBLE_LINES;
+        // As large as the width allows, but never so large that the bubble's fewest lines don't fit.
+        const zoom = Math.max(
+          1,
+          Math.min(width / PREVIEW_WIDTH_REM, height / (PREVIEW_FRAME_REM + min * BUBBLE_LINE_REM)),
+        );
+        const lines = Math.floor((height / zoom - PREVIEW_FRAME_REM) / BUBBLE_LINE_REM);
+        this.previewZoom.set(Math.round(zoom * 100) / 100);
+        this.previewLines.set(Math.max(BUBBLE_LINES, Math.min(max, lines)));
+      };
+      const observer = new ResizeObserver(fit);
+      observer.observe(fold);
+      onCleanup(() => observer.disconnect());
+    });
     effect(() => {
       const guide = this.store.guide()?.title;
       shell.crumbs.set([
@@ -358,7 +431,7 @@ export class DiscussionPage implements OnInit {
     const recording = this.recordingRef()?.trim();
     const token = this.launchToken();
     // Signed in, with an entry choreo (a picked app's, or LEANSCOPE_CHOREO_SCENARIO_GUID): its
-    // session tells which recordings are released. Created now and started only with the
+    // session reads the repository (the released recordings). Created now and started only with the
     // discussion (`prepare`), unless the app's session starts right away (`launchApp`).
     this.sessionComing =
       !this.isDemo() &&
@@ -369,7 +442,7 @@ export class DiscussionPage implements OnInit {
     void this.loadRecordings();
     if (this.isDemo()) {
       void this.loadDemo(this.demoName()!);
-    } else if (recording) {
+    } else if (recording && !this.launch.address()) {
       if (this.sessionComing) void this.discussion.prepare();
       // One that can't be read leaves the URL, so the page is the usual one again.
       void this.showRecording(recording).then((shown) => {
@@ -445,7 +518,21 @@ export class DiscussionPage implements OnInit {
 
   /** The accent Play button: starts the discussion (playing one back comes back later). */
   protected play(): void {
-    if (!this.hasClips()) this.startDiscussion();
+    if (!this.hasClips()) return this.startDiscussion();
+    this.morph(() => this.player.play());
+  }
+
+  protected closePlayer(): void {
+    if (this.player.open()) this.morph(() => this.player.close());
+  }
+
+  /** Changes the layout as a view transition: the theme fades, the preview grows or shrinks. */
+  private morph(change: () => void): void {
+    if (typeof document.startViewTransition !== 'function') return change();
+    document.startViewTransition(() => {
+      change();
+      return new Promise<void>((done) => afterNextRender(() => done(), { injector: this.injector }));
+    });
   }
 
   protected moveStimulus(stimulus: Pick<Stimulus, 'guid' | 'start' | 'end'>): void {
@@ -471,8 +558,8 @@ export class DiscussionPage implements OnInit {
   }
 
   /**
-   * Reads which recordings are released: the entry choreo's session sends them in its first
-   * `inventory` event. Without a session (signed in, nothing launched yet) nothing is released.
+   * Reads which recordings are released: the published query `released-recordings`, run through
+   * the session (launched, or the entry choreo's one the app created). Without one, none.
    */
   private async loadRecordings(): Promise<void> {
     this.recordingsError.set(null);
@@ -481,23 +568,22 @@ export class DiscussionPage implements OnInit {
       return;
     }
     try {
-      await this.launch.ready();
-      const controllerUrl = this.launch.sessionUrl() ?? this.discussion.session.session()?.controllerUrl;
-      if (!controllerUrl) {
-        // The entry choreo's session is on its way (the effect above reads it then); else none comes.
-        if (!this.sessionComing) this.recordings.set([]);
-        return;
-      }
-      this.recordings.set(await this.released.read(controllerUrl));
+      const { released } = await this.resources.guidsOf({ released: RELEASED_QUERY_KEY });
+      this.recordings.set(releasedFromQuery(await this.run(released, {})));
     } catch (err) {
       this.recordingsError.set(`Die Aufzeichnungen konnten nicht gelesen werden: ${reason(err)}`);
     }
   }
 
-  /** Shows the recording picked, and keeps it in the URL. */
+  /**
+   * Shows the recording picked. In the hub it answers the browse task too, and the session keeps
+   * the pick (the address does not); elsewhere the URL keeps it.
+   */
   protected async pickRecording(guid: string): Promise<void> {
     this.pickerOpen.set(false);
-    if (!(await this.showRecording(guid))) return;
+    const inBrowse = this.inHub() && this.hub.recordingAsked() !== undefined;
+    if (inBrowse) void this.hub.pickRecording(guid);
+    if (!(await this.showRecording(guid)) || this.inHub()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
 
@@ -511,12 +597,16 @@ export class DiscussionPage implements OnInit {
     this.loadingRecording.set(null);
     this.guideLoading.set(false);
     this.pickerOpen.set(false);
+    if (this.player.open()) this.player.close();
     this.notice.set(null);
     this.ui.resetPosition();
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
-    void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
+    // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
+    if (!this.launch.address()) {
+      void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
+    }
   }
 
   /**

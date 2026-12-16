@@ -1,54 +1,40 @@
-import { releasedFromInventory } from './released-recordings';
+import { formatStart, releasedFromQuery, startOf } from './released-recordings';
 
-/** An `inventory` frame as the entry choreo's session sends it first. */
-function frame(values: Record<string, unknown>, label = '⏺️ Released recordings') {
-  return {
-    rows: [
-      { facetGuid: 'other', label: 'Something else', values: { note: 'x' } },
-      {
-        facetGuid: 'facet-released',
-        label,
-        values,
-        schema: {
-          properties: {
-            availableSessions: {
-              items: {
-                oneOf: [
-                  { const: 'rec-a', title: 'Runde 1 · Session' },
-                  { const: 'rec-b', title: ' Runde 3 · Session ' },
-                  { const: 'rec-c', title: '' },
-                ],
-              },
-            },
-          },
-        },
+describe('releasedFromQuery', () => {
+  it('maps the rows in the order the query answers, each once, with their start', () => {
+    const data = {
+      uxmData: {
+        scenarios: [
+          { _guid: 'rec-a', title: ' Maren - Stefan ', startTime: { year: 2026, month: 12, day: 1, time: { hour: 14, minute: 22, second: 50 } } },
+          { _guid: 'rec-b', title: '', startTime: null },
+          { _guid: 'REC-A', title: 'again' },
+          { _guid: null, title: 'no guid' },
+        ],
       },
-    ],
-  };
-}
-
-describe('releasedFromInventory', () => {
-  it('lists the kept guids in their order, titled by the schema', () => {
-    expect(releasedFromInventory(frame({ availableSessions: ['rec-b', 'rec-a', 'rec-c'] }))).toEqual([
-      { guid: 'rec-b', title: 'Runde 3 · Session' },
-      { guid: 'rec-a', title: 'Runde 1 · Session' },
-      // No title: the guid stands in.
-      { guid: 'rec-c', title: 'rec-c' },
-    ]);
-  });
-
-  it('finds the row by its field key, whatever its label', () => {
-    expect(releasedFromInventory(frame({ availableSessions: ['rec-b'] }, 'Umbenannt')).map((r) => r.guid)).toEqual([
-      'rec-b',
+    };
+    expect(releasedFromQuery(data)).toEqual([
+      { guid: 'rec-a', title: 'Maren - Stefan', start: '2026-12-01T14:22:50.000Z' },
+      { guid: 'rec-b', title: 'rec-b' },
     ]);
   });
 
   it('counts anything else as nothing released', () => {
-    expect(releasedFromInventory(frame({}))).toEqual([]);
-    expect(releasedFromInventory(frame({ availableSessions: [] }))).toEqual([]);
-    expect(releasedFromInventory(frame({ availableSessions: '["rec-b"]' }))).toEqual([]);
-    expect(releasedFromInventory(frame({ availableSessions: ['rec-b', 7] }))).toEqual([]);
-    expect(releasedFromInventory({ rows: 'nope' })).toEqual([]);
-    expect(releasedFromInventory(null)).toEqual([]);
+    expect(releasedFromQuery(null)).toEqual([]);
+    expect(releasedFromQuery({ uxmData: {} })).toEqual([]);
+    expect(releasedFromQuery({ uxmData: { scenarios: 'x' } })).toEqual([]);
+  });
+});
+
+describe('startOf / formatStart', () => {
+  it('reads a LeanScope date as UTC, months from 1', () => {
+    expect(startOf({ year: 2026, month: 1, day: 2 })).toBe('2026-01-02T00:00:00.000Z');
+    expect(startOf({ year: 2026, month: 0, day: 2 })).toBeUndefined();
+    expect(startOf(null)).toBeUndefined();
+  });
+
+  it('formats a start for people, nothing without one', () => {
+    expect(formatStart('2026-12-01T14:22:50.000Z')).toMatch(/2026/);
+    expect(formatStart(undefined)).toBe('');
+    expect(formatStart('nonsense')).toBe('');
   });
 });

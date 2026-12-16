@@ -1,5 +1,5 @@
 import type { PendingQuestion } from '../../../leanscope/agent-server.types';
-import { backAnswerOf, hubChoiceOf, viewHintOf } from './hub-choice';
+import { backAnswerOf, hubChoiceOf, recordingAskedBy, viewHintOf } from './hub-choice';
 
 /** The hub's question as the agent server asks it (`need-choice-schema.ts`), play and comment still gated. */
 function hubQuestion(gated = true): PendingQuestion {
@@ -76,5 +76,26 @@ describe('viewHintOf', () => {
     expect(viewHintOf({ title: '▶️ Abspielen' })).toBe('play');
     expect(viewHintOf({ title: 'Kommentieren' })).toBe('comment');
     expect(viewHintOf({ title: 'Etwas anderes' })).toBeNull();
+  });
+});
+
+describe('recordingAskedBy', () => {
+  const asking = (extra: Partial<PendingQuestion> = {}, field: Record<string, unknown> = { type: 'string' }): PendingQuestion => ({
+    guid: 'browse-step',
+    fieldKeys: ['selectedRecording'],
+    required: ['selectedRecording'],
+    schema: { type: 'object', properties: { selectedRecording: field } },
+    ...extra,
+  });
+
+  it('is the pick so far: the prefill, else the field default', () => {
+    expect(recordingAskedBy(asking({ prefill: { selectedRecording: ' rec-1 ' } }, { type: 'string', default: 'rec-2' }))).toBe('rec-1');
+    expect(recordingAskedBy(asking({}, { type: 'string', default: 'rec-2' }))).toBe('rec-2');
+  });
+
+  it('is null with no pick yet, undefined when nothing asks for a recording', () => {
+    expect(recordingAskedBy(asking())).toBeNull();
+    expect(recordingAskedBy({ guid: 'x', fieldKeys: [], required: [], schema: { type: 'object', properties: {} } })).toBeUndefined();
+    expect(recordingAskedBy(null)).toBeUndefined();
   });
 });
