@@ -182,6 +182,8 @@ describe('HubViewState', () => {
     expect(hub.canPick()).toBe(true);
 
     expect(await hub.pickVia('rec-1')).toBe(true);
+    TestBed.tick();
+    await Promise.resolve();
     expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-browse' });
     expect(hub.pick()).toBe('rec-1');
     expect(hub.busy()).toBe(true);
@@ -201,12 +203,30 @@ describe('HubViewState', () => {
     expect(hub.pick()).toBe('rec-1');
   });
 
+  it('leaves a running task first when a recording is picked there', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB, task('play-recording')]);
+    pendingQuestion.set(backQuestion);
+    expect(await hub.pickVia('rec-2')).toBe(true);
+    TestBed.tick();
+    await Promise.resolve();
+    expect(submit).toHaveBeenLastCalledWith({ back: true });
+
+    // Back in the hub, it asks what to do: browse is next.
+    stack.set([HUB]);
+    pendingQuestion.set(hubQuestion(false));
+    TestBed.tick();
+    await Promise.resolve();
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-browse' });
+    expect(hub.pick()).toBe('rec-2');
+  });
+
   it('gives a queued pick up when browse never asks', async () => {
     const hub = TestBed.inject(HubViewState);
     stack.set([HUB]);
     pendingQuestion.set(hubQuestion(true));
     await hub.pickVia('rec-1');
-    vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 2);
+    vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 3);
     expect(hub.pick()).toBeNull();
     expect(hub.error()).toMatch(/nicht geantwortet/);
   });

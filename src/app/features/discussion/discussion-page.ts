@@ -190,16 +190,17 @@ export class DiscussionPage implements OnInit {
   protected readonly hubPanel = computed(() => {
     if (!this.inHub()) return false;
     const view = this.hub.view();
-    return view === 'browse' || view === 'hub';
+    return view === 'browse' || view === 'hub' || this.noRecording();
   });
+  /** No recording shown or on its way: in the hub, that means picking one. */
+  private readonly noRecording = computed(() => !this.shownRecording() && !this.loadingRecording());
   /**
    * The hub panel shows the recordings to pick from: browsing, or in the hub with no recording
    * shown (none picked yet, or closed with "X"). Else it shows the hub's tasks.
    */
-  protected readonly showRecordingTiles = computed(() => {
-    const view = this.hub.view();
-    return view === 'browse' || (view === 'hub' && !this.shownRecording() && !this.loadingRecording());
-  });
+  protected readonly showRecordingTiles = computed(() => this.hub.view() === 'browse' || this.noRecording());
+  /** The session's pick the user closed with "X": not shown again until they pick one. */
+  private readonly closedPick = signal<string | null>(null);
   /** What the page waits for in the hub, said where it is rebuilt; `null` when idle. */
   protected readonly hubBusy = computed(() => {
     if (!this.inHub()) return null;
@@ -388,7 +389,8 @@ export class DiscussionPage implements OnInit {
     // resume) is the one shown. The address never drives which recording that is.
     effect(() => {
       const pick = this.hub.pick();
-      if (!this.inHub() || !pick) return;
+      // A pick closed with "X" stays closed, also when the session's steps are read again.
+      if (!this.inHub() || !pick || pick === this.closedPick()) return;
       untracked(() => {
         if (pick !== this.shownRecording() && pick !== this.loadingRecording()) void this.showRecording(pick);
       });
@@ -671,7 +673,10 @@ export class DiscussionPage implements OnInit {
    */
   protected async pickRecording(guid: string): Promise<void> {
     this.pickerOpen.set(false);
-    if (this.inHub()) void this.hub.pickVia(guid);
+    if (this.inHub()) {
+      this.closedPick.set(null);
+      void this.hub.pickVia(guid);
+    }
     if (!(await this.showRecording(guid)) || this.inHub()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
@@ -681,6 +686,7 @@ export class DiscussionPage implements OnInit {
    * the page is the one for a discussion of its own again.
    */
   protected clearRecording(): void {
+    if (this.inHub()) this.closedPick.set(this.hub.pick() ?? this.shownRecording() ?? null);
     this.opening += 1;
     this.recording += 1;
     this.loadingRecording.set(null);

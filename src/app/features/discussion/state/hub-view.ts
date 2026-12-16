@@ -109,9 +109,9 @@ export class HubViewState {
    * Submitted as soon as it asks; given up when it does not ask in time.
    */
   private readonly queued = signal<string | null>(null);
-  /** A recording can be picked now: browse asks for one, or the hub offers browse. */
+  /** A recording can be picked now: browse asks for one, the hub offers browse, or a task can be left. */
   readonly canPick = computed(
-    () => this.recordingAsked() !== undefined || !!this.browseOption(),
+    () => this.recordingAsked() !== undefined || !!this.browseOption() || this.canGoBack(),
   );
   /** Something is on its way: an answer, a switch, or a pick waiting for browse to ask. */
   readonly busy = computed(() => !!this._submitting() || this.switching() || !!this.queued());
@@ -129,14 +129,29 @@ export class HubViewState {
       clearTimeout(this.timer);
       clearTimeout(this.queueTimer);
     });
-    // A pick made in the hub is the browse task's answer: sent once that task asks for it.
+    // A pick made anywhere in the hub walks the session to the browse task, one answer per
+    // question it asks: `back` out of a running task, the hub's browse option, then the pick.
     effect(() => {
       const guid = this.queued();
-      if (!guid || this.recordingAsked() === undefined || this._submitting()) return;
+      if (!guid || this._submitting()) return;
+      const asked = this.recordingAsked() !== undefined;
+      const browse = asked ? undefined : this.browseOption();
+      const back = !asked && !browse && this.canGoBack();
+      if (!asked && !browse && !back) return;
       untracked(() => {
-        this.queued.set(null);
-        clearTimeout(this.queueTimer);
-        void this.pickRecording(guid);
+        if (asked) {
+          this.queued.set(null);
+          clearTimeout(this.queueTimer);
+          void this.pickRecording(guid);
+          return;
+        }
+        const step = browse ? this.choose(browse) : this.back();
+        void step.then((taken) => {
+          if (taken || this.queued() !== guid) return;
+          this.queued.set(null);
+          clearTimeout(this.queueTimer);
+          this.picked.set(null);
+        });
       });
     });
   }
@@ -153,8 +168,7 @@ export class HubViewState {
    */
   async pickVia(guid: string): Promise<boolean> {
     if (this.recordingAsked() !== undefined) return this.pickRecording(guid);
-    const option = this.browseOption();
-    if (!option || this._submitting()) return false;
+    if (!this.canPick() || this._submitting()) return false;
     const before = this.picked();
     this.picked.set(guid);
     this.queued.set(guid);
@@ -164,13 +178,8 @@ export class HubViewState {
       this.queued.set(null);
       this.picked.set(before);
       this._error.set('Die Aufnahmeauswahl hat nicht geantwortet. Bitte noch einmal wählen.');
-    }, SWITCH_TIMEOUT_MS * 2);
-    const entered = await this.choose(option);
-    if (!entered) {
-      this.queued.set(null);
-      this.picked.set(before);
-    }
-    return entered;
+    }, SWITCH_TIMEOUT_MS * 3);
+    return true;
   }
 
   /**
