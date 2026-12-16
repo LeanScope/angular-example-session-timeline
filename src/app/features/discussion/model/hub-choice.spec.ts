@@ -114,6 +114,11 @@ describe('keptRecordingOf', () => {
     ).toBe('rec-2');
   });
 
+  it('reads the answer out of the review envelope the session records', () => {
+    const line = JSON.stringify({ kind: 'review', schema: { type: 'object' }, data: { selectedRecording: 'rec-3' } });
+    expect(keptRecordingOf([{ actorSymbolRef: 'human', line }])).toBe('rec-3');
+  });
+
   it('is null without one', () => {
     expect(keptRecordingOf([])).toBeNull();
     expect(keptRecordingOf([{ actorSymbolRef: 'human', line: '{"selectedRecording":""}' }])).toBeNull();

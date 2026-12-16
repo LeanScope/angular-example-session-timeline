@@ -165,18 +165,23 @@
          question as tiles in the middle of the page, no timeline. -->
     @if (hubPanel()) {
       <div class="hub-panel" [attr.aria-busy]="hubBusy() ? 'true' : null" [class.busy]="!!hubBusy()">
-        @if (hubBusy(); as label) {
-          <app-busy-line [label]="label" />
+        @if (loadingRecording()) {
+          <!-- A recording on its way: nothing else until it has turns to show. -->
+          <app-busy-line [label]="recordingLabel()" />
+        } @else {
+          @if (hubBusy(); as label) {
+            <app-busy-line [label]="label" />
+          }
+          <app-recording-tiles
+            [recordings]="recordings()"
+            [error]="recordingsError()"
+            [current]="recordingClosed() ? null : hub.pick()"
+            [busy]="hub.busy() ? hub.pick() : null"
+            [disabled]="hub.busy()"
+            (picked)="pickRecording($event)"
+            (retry)="reloadRecordings()"
+          />
         }
-        <app-recording-tiles
-          [recordings]="recordings()"
-          [error]="recordingsError()"
-          [current]="hub.pick()"
-          [busy]="hub.busy() ? hub.pick() : null"
-          [disabled]="hub.busy()"
-          (picked)="pickRecording($event)"
-          (retry)="reloadRecordings()"
-        />
         @if (hub.error(); as error) {
           <p class="error" role="alert">{{ error }}</p>
         }

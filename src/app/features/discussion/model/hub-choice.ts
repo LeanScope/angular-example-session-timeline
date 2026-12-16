@@ -47,8 +47,8 @@ export function recordingAskedBy(question: PendingQuestion | null | undefined): 
 }
 
 /**
- * The recording the session picked last: the latest human answer (`line`, JSON) that carries
- * `selectedRecording`. It survives a resume, as the history replays it. `null` for none. Pure.
+ * The recording the session picked last: the latest human answer (`line`, JSON: the review
+ * envelope's `data`, or the bare answer) that carries `selectedRecording`. It survives a resume, as the history replays it. `null` for none. Pure.
  */
 export function keptRecordingOf(
   steps: readonly { actorSymbolRef?: string | null; line?: string | null }[],
@@ -57,7 +57,9 @@ export function keptRecordingOf(
     const { actorSymbolRef, line } = steps[i] ?? {};
     if (actorSymbolRef !== 'human' || !line?.trim().startsWith('{')) continue;
     try {
-      const value = (JSON.parse(line) as Record<string, unknown> | null)?.[RECORDING_FIELD];
+      // A form's answer is recorded in an envelope: `{ kind: 'review', schema, data }`.
+      const answer = JSON.parse(line) as { data?: Record<string, unknown> } & Record<string, unknown>;
+      const value = answer?.data?.[RECORDING_FIELD] ?? answer?.[RECORDING_FIELD];
       if (typeof value === 'string' && value.trim()) return value.trim();
     } catch {
       // Not JSON after all: no answer of the browse task.
