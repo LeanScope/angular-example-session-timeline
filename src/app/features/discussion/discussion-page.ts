@@ -62,6 +62,8 @@ import { ZONE_LABEL, type DropZone } from './model/drop-zones';
 import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-timeline';
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
+import { HubViewState } from './state/hub-view';
+import { BrandService } from '../../design-system/brand.service';
 
 const STATUS_LABEL: Record<DsStatusState, string> = {
   demo: 'Demo',
@@ -94,7 +96,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     QuestionSidebar,
     RecordingPicker,
   ],
-  providers: [StudyStore, DiscussionService, DiscussionUiState, SlotService],
+  providers: [StudyStore, DiscussionService, DiscussionUiState, SlotService, HubViewState],
   templateUrl: './discussion-page.html',
   styleUrl: './discussion-page.scss',
 })
@@ -113,9 +115,6 @@ export class DiscussionPage implements OnInit {
    * `Conversation` scenario), read from its steps. No `.vtt` is involved.
    */
   readonly recordingRef = input<string | undefined>(undefined, { alias: 'recording' });
-  /** `?theme=` and `?themeMode=` from LeanScope: the chat widget is shown in the same theme. */
-  readonly theme = input<string | undefined>();
-  readonly themeMode = input<string | undefined>();
 
   private readonly router = inject(Router);
   private readonly config = inject(LEANSCOPE_CONFIG);
@@ -130,6 +129,9 @@ export class DiscussionPage implements OnInit {
   protected readonly ui = inject(DiscussionUiState);
   protected readonly slots = inject(SlotService);
   private readonly widget = inject(SupportWidget);
+  private readonly brand = inject(BrandService);
+  /** What the hub session shows (browse, play, comment, hub), from its `choreo` frames. */
+  protected readonly hub = inject(HubViewState);
   protected readonly resources = inject(RepositoryResourcesService);
   private readonly released = inject(ReleasedRecordingsService);
   /** Runs a published query through the session (launched, or the adopted entry session). */
@@ -328,12 +330,12 @@ export class DiscussionPage implements OnInit {
       if (!session?.sessionToken || this.recorded() || this.discussion.prepared()) {
         return this.widget.hide();
       }
-      // Attached: the theme LeanScope opened the app with. Own session: the one in its uiUrl.
-      const fromUi = urlParams(session.uiUrl);
-      this.widget.show(session.sessionToken, {
-        theme: this.theme() ?? fromUi.get('theme'),
-        themeMode: this.themeMode() ?? fromUi.get('themeMode'),
-      });
+      this.widget.show(session.sessionToken);
+    });
+    // The page wears the theme its session is bound to, as far as a brand pack of its name exists.
+    effect(() => {
+      const theme = this.discussion.session.theme()?.name;
+      if (theme) void untracked(() => this.brand.wear(theme));
     });
     // The minimized widget sits next to the place where the current question is answered.
     effect((onCleanup) => {
@@ -704,15 +706,6 @@ export class DiscussionPage implements OnInit {
     link.download = `${title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'transkript'}.vtt`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url));
-  }
-}
-
-/** The query parameters of a URL, empty for none or an invalid one. */
-function urlParams(url: string | undefined): URLSearchParams {
-  try {
-    return new URL(url ?? '').searchParams;
-  } catch {
-    return new URLSearchParams();
   }
 }
 

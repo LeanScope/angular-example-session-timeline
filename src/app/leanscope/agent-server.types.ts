@@ -123,6 +123,17 @@ export interface ChoreoStackFrame {
   epicStepGuid?: string;
 }
 
+/**
+ * The theme a session is bound to: `GET …/theme`, and the `theme` SSE event when a step with
+ * another theme is entered. `name` names the theme; `variables` are the server UI's CSS custom
+ * properties (`--ls-…`) its Theme resource sets; a higher `revision` is newer.
+ */
+export interface SessionTheme {
+  name: string;
+  variables: Record<string, string>;
+  revision: number;
+}
+
 /** Data of the `choreo` SSE event. The whole stack comes every time, and is replayed on connect. */
 export interface ChoreoFrame {
   stack: ChoreoStackFrame[];

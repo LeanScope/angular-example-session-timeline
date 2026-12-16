@@ -1,6 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type {
   ActorRef,
+  ChoreoFrame,
+  ChoreoStackFrame,
+  SessionTheme,
   ActorsFrame,
   EndReason,
   GateFrame,
@@ -19,6 +22,7 @@ import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, missingConfig } from './leanscope.co
 import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
 import { AppLauncher } from './app-launcher.service';
+import { runningChoreoOf, syncChoreoUrl } from './app-address';
 import { facetGuidOf } from './facet-guid';
 import { PendingUploads, type UploadState } from './pending-uploads';
 import { readSseFrames } from './sse-parser';
@@ -76,6 +80,8 @@ export class LeanScopeSessionService {
   private readonly _endReason = signal<EndReason | null>(null);
   private readonly _uploads = signal<Record<string, UploadState>>({});
   private readonly _actors = signal<ActorRef[]>([]);
+  private readonly _choreoStack = signal<readonly ChoreoStackFrame[]>([]);
+  private readonly _theme = signal<SessionTheme | null>(null);
   private readonly pending = new PendingUploads(this.fetch, (state) =>
     this._uploads.update((all) => ({ ...all, [state.ref]: state })),
   );
@@ -93,6 +99,19 @@ export class LeanScopeSessionService {
    * name their speaker by guid only; this is how to show a name and a face for it.
    */
   readonly actors = this._actors.asReadonly();
+  /**
+   * The choreos the session runs, from its `choreo` frames: root first, the running one last.
+   * A hub enters each task (an epic) in the same session; each frame replaces the whole stack.
+   * Empty until the first frame (a session that never leaves its choreo may send none).
+   */
+  readonly choreoStack = this._choreoStack.asReadonly();
+  /** The choreo running now: the stack's last frame. */
+  readonly runningChoreo = computed<ChoreoStackFrame | null>(() => this._choreoStack().at(-1) ?? null);
+  /**
+   * The theme the session is bound to (`GET …/theme`, then `theme` frames when a step with another
+   * theme is entered). Never from the page's URL.
+   */
+  readonly theme = this._theme.asReadonly();
   /** File answers of this session by `pending://` ref: parked, uploading, done or failed. */
   readonly uploads = computed(() => Object.values(this._uploads()));
   readonly isActive = computed(() =>
@@ -340,6 +359,8 @@ export class LeanScopeSessionService {
     this._endReason.set(null);
     this._uploads.set({});
     this._actors.set([]);
+    this._choreoStack.set([]);
+    this._theme.set(null);
     this.pending.clear();
   }
 
@@ -372,6 +393,7 @@ export class LeanScopeSessionService {
     if (!session) return;
     const abort = new AbortController();
     this.abort = abort;
+    void this.readTheme(run, session.controllerUrl);
 
     void (async () => {
       try {
@@ -408,6 +430,12 @@ export class LeanScopeSessionService {
         if (state === 'open' && this._state() === 'waiting') this._state.set('working');
         break;
       }
+      case 'choreo':
+        this.takeChoreo(frame.data as ChoreoFrame | null);
+        break;
+      case 'theme':
+        this.takeTheme(frame.data);
+        break;
       case 'actors': {
         const actors = (frame.data as ActorsFrame | null)?.actors;
         if (Array.isArray(actors)) this._actors.set(actors.filter((a) => a?.guid && a.name));
@@ -424,6 +452,55 @@ export class LeanScopeSessionService {
           (frame.data as { message?: string })?.message ?? 'The session reported an error.',
         );
         break;
+    }
+  }
+
+  /**
+   * A `choreo` frame: the session's whole call stack, current, never a delta (also replayed on
+   * connect). The address bar's `choreo=` follows the running choreo, without a navigation.
+   */
+  private takeChoreo(data: ChoreoFrame | null): void {
+    const stack = Array.isArray(data?.stack) ? data.stack.filter((f) => typeof f?.scenarioGuid === 'string') : [];
+    if (!stack.length) return;
+    const before = this._choreoStack();
+    const was = runningChoreoOf(before);
+    const now = runningChoreoOf(stack);
+    this._choreoStack.set(stack);
+    if (!before.length) {
+      const asked = this.launch.address()?.choreo;
+      console.info(`[choreo] running ${now} (stack depth ${stack.length})`);
+      // A resumed session continues in its own last task, whatever the address asked for.
+      if (asked && asked !== now && asked !== stack.at(-1)?.scenarioGuid) {
+        console.info(`[choreo] resumed in ${now}, not in ${asked} as the address asked`);
+      }
+    } else if (was !== now) {
+      console.info(`[choreo] switched ${was} → ${now} (stack depth ${stack.length})`);
+    }
+    syncChoreoUrl(stack);
+  }
+
+  /** A theme snapshot, from `GET …/theme` or a `theme` frame. */
+  private takeTheme(data: unknown): void {
+    const theme = data as Partial<SessionTheme> | null;
+    const name = typeof theme?.name === 'string' ? theme.name.trim() : '';
+    if (!name) return;
+    const variables = theme?.variables && typeof theme.variables === 'object' ? theme.variables : {};
+    const current = this._theme();
+    // An older snapshot (the boot read answering after a frame) never replaces a newer one.
+    if (current && typeof theme?.revision === 'number' && theme.revision < current.revision) return;
+    this._theme.set({ name, variables, revision: typeof theme?.revision === 'number' ? theme.revision : 0 });
+  }
+
+  /** The session's theme at start; `theme` frames bring every change after it. */
+  private async readTheme(run: number, controllerUrl: string): Promise<void> {
+    try {
+      const res = await this.fetch(`${controllerUrl}/theme`);
+      if (run !== this.run || !res.ok) return;
+      const theme = await res.json();
+      // A `theme` frame that came first is newer than this boot read.
+      if (run === this.run && !this._theme()) this.takeTheme(theme);
+    } catch {
+      // No theme to read: the page keeps its own look.
     }
   }
 

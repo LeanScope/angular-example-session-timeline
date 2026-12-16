@@ -7,14 +7,6 @@ const IFRAME_TITLE = 'Support widget';
 /** Gap between an anchor element and the minimized widget (px). */
 const ANCHOR_GAP = 12;
 
-/** Display parameters of the server's UI that the widget takes over from the app's own URL. */
-export interface SupportWidgetParams {
-  /** The theme guid LeanScope opened the app with (`?theme=`), e.g. the choreo's theme. */
-  theme?: string | null;
-  /** `?themeMode=`, e.g. `follow`. */
-  themeMode?: string | null;
-}
-
 /** The widget's own geometry, as it tells the loader (`lsa/support/geometry`). */
 interface Geometry {
   state: 'minimized' | 'modal' | 'fullscreen';
@@ -51,13 +43,13 @@ export class SupportWidget {
   /** Whether the app can show the widget at all. */
   readonly available = this.origin !== '';
 
-  /** Shows the chat of the session with this token, in the theme the app was opened with. */
-  show(sessionToken: string, params: SupportWidgetParams = {}): void {
+  /**
+   * Shows the chat of the session with this token. It wears the session's own theme: the server's
+   * UI reads it from the session (0.200.0), nothing on the URL pins it.
+   */
+  show(sessionToken: string): void {
     if (!this.available) return;
-    const query = new URLSearchParams({ sessionToken });
-    if (params.theme) query.set('theme', params.theme);
-    if (params.themeMode) query.set('themeMode', params.themeMode);
-    query.set('appShell', 'widget');
+    const query = new URLSearchParams({ sessionToken, appShell: 'widget' });
     const src = `${this.origin}/?${query}`;
     if (src === this.shownSrc) return;
     this.shownSrc = src;

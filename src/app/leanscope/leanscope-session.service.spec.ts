@@ -76,6 +76,7 @@ function fakeServer() {
       return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', title: 'Gruppendiskussion' } });
     }
     if (url === `${CONTROLLER}/history`) return json({ steps: [step('a', 'Hello!')] });
+    if (url === `${CONTROLLER}/theme`) return json({ name: 'mindline', variables: { '--ls-accent': '#c51a1b' }, revision: 1 });
     if (url === `${CONTROLLER}/events`) return new Response(stream, { status: 200 });
     if (url === `${CONTROLLER}/steps/pending`) return json(pending);
     if (method === 'POST' && url === `${CONTROLLER}/submit`)
@@ -294,6 +295,50 @@ describe('LeanScopeSessionService', () => {
 
     server.emit('gate', { state: 'open' });
     await vi.waitFor(() => expect(service.state()).toBe('working'));
+  });
+
+  it('follows the choreo stack from its frames, replacing it each time', async () => {
+    const { server, service } = setup();
+    await service.start();
+    const hub = { scenarioGuid: 'hub-1', scenarioCustomId: 'main' };
+    const browse = { scenarioGuid: 'task-1', scenarioCustomId: 'pick-recording', epicNeedGuid: 'need-1' };
+
+    server.emit('choreo', { stack: [hub, browse] });
+    await vi.waitFor(() => expect(service.runningChoreo()?.scenarioCustomId).toBe('pick-recording'));
+    expect(service.choreoStack()).toEqual([hub, browse]);
+
+    // Back at the hub: the whole stack again, never a delta.
+    server.emit('choreo', { stack: [hub] });
+    await vi.waitFor(() => expect(service.choreoStack()).toEqual([hub]));
+
+    // A frame without a stack changes nothing.
+    server.emit('choreo', { stack: [] });
+    server.emit('choreo', null);
+    server.emit('step', step('marker', 'All frames before this one are handled.'));
+    await vi.waitFor(() => expect(service.steps().map((s) => s.guid)).toContain('marker'));
+    expect(service.choreoStack()).toEqual([hub]);
+
+    service.stop();
+    expect(service.choreoStack()).toEqual([]);
+    expect(service.runningChoreo()).toBeNull();
+  });
+
+  it('wears the session theme: read at start, then moved by newer theme frames', async () => {
+    const { server, service } = setup();
+    await service.start();
+    await vi.waitFor(() => expect(service.theme()?.name).toBe('mindline'));
+    expect(server.calls.find((c) => c.url === `${CONTROLLER}/theme`)?.init?.headers).toBeUndefined();
+
+    server.emit('theme', { name: 'centigrade', variables: {}, revision: 3 });
+    await vi.waitFor(() => expect(service.theme()).toEqual({ name: 'centigrade', variables: {}, revision: 3 }));
+    // An older snapshot, and one without a name, never replace it.
+    server.emit('theme', { name: 'mindline', variables: {}, revision: 2 });
+    server.emit('theme', { variables: {}, revision: 9 });
+    server.emit('step', step('marker', 'All frames before this one are handled.'));
+    await vi.waitFor(() => expect(service.steps().map((s) => s.guid)).toContain('marker'));
+    expect(service.theme()?.name).toBe('centigrade');
+    service.stop();
+    expect(service.theme()).toBeNull();
   });
 
   it('keeps the persona roster from the actors frame and drops it on stop', async () => {
