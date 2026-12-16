@@ -94,6 +94,30 @@
     <a href="?demo=wahlplakate">Demo Wahlplakate</a>.
   </p>
 }
+@if (unreachable()) {
+  <p class="banner warn" role="alert">
+    <span>
+      Die Sitzung kann LeanScope nicht mehr lesen (ihr Lesezugriff ist abgelaufen). Starte sie neu: die
+      gewählte Aufzeichnung musst du danach noch einmal wählen.
+      @if (launcher.error(); as error) {
+        {{ error }}
+      }
+    </span>
+    <button
+      ds-button
+      variant="secondary"
+      type="button"
+      [disabled]="launcher.status() === 'launching' || launcher.status() === 'leaving'"
+      (click)="restartSession()"
+    >
+      @if (launcher.status() === 'launching' || launcher.status() === 'leaving') {
+        Wird neu gestartet …
+      } @else {
+        Sitzung neu starten
+      }
+    </button>
+  </p>
+}
 @if (notice(); as message) {
   <p class="banner warn" role="status">
     <span>{{ message }}</span>

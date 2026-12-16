@@ -19,6 +19,26 @@ import { LeanScopeLaunch } from './leanscope-launch.service';
  * fields. No ad-hoc documents and no private file route: a resource's image comes with its public
  * URL (`image_.fullSizePublicUrl`).
  */
+/** A session read the agent server answered with an error status (after any retries). */
+export class RepositoryReadError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RepositoryReadError';
+  }
+}
+
+/**
+ * The session can no longer read its repository: the server could not reach it even after the
+ * retries. Seen when a long-lived session's read access has run out (the agent server mints it
+ * for one hour and does not renew it yet); starting the session over gives it new access.
+ */
+export function isUnreachableRead(err: unknown): boolean {
+  return err instanceof RepositoryReadError && TRANSIENT.has(err.status);
+}
+
 /** Statuses that say the repository could not be reached right now, not that the read is wrong. */
 const TRANSIENT = new Set([502, 503, 504]);
 /** How long to wait before asking again after such a status: twice, then the error stands. */
@@ -88,7 +108,7 @@ export class RepositoryResourcesService {
     }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw new Error(`The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+      throw new RepositoryReadError(res.status, `The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
     }
     return res;
   }

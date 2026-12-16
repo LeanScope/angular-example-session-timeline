@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
-import { RETRY_DELAYS_MS, RepositoryResourcesService } from './repository-resources.service';
+import { RETRY_DELAYS_MS, RepositoryResourcesService, isUnreachableRead } from './repository-resources.service';
 
 const SESSION = 'https://agents.example/api/v1/sessions/tok';
 
@@ -43,11 +43,15 @@ describe('RepositoryResourcesService', () => {
     await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS.reduce((a, b) => a + b, 0));
     expect(String(await listed)).toMatch(/503/);
     expect(failing.fetchFn).toHaveBeenCalledTimes(3);
+    // Still unreachable after the retries: the session can no longer read (its access ran out).
+    expect(isUnreachableRead(await listed)).toBe(true);
   });
 
   it('does not retry a refused read', async () => {
     const { fetchFn, resources } = setup([json({ error: { code: 'resource-not-linked' } }, 403)]);
-    await expect(resources.run('q-1', {})).rejects.toThrow(/403/);
+    const refused = await resources.run('q-1', {}).catch((err: unknown) => err);
+    expect(String(refused)).toMatch(/403/);
+    expect(isUnreachableRead(refused)).toBe(false);
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });

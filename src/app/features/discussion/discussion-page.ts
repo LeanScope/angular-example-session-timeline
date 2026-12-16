@@ -18,7 +18,8 @@ import {
 import { Router } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-system';
 import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.config';
-import { RepositoryResourcesService } from '../../leanscope/repository-resources.service';
+import { RepositoryResourcesService, isUnreachableRead } from '../../leanscope/repository-resources.service';
+import { AppLauncher } from '../../leanscope/app-launcher.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { SupportWidget } from '../../leanscope/ui/support-widget';
 import { APP_ENV } from '../app-env';
@@ -592,6 +593,29 @@ export class DiscussionPage implements OnInit {
     void this.loadRecordings();
   }
 
+  /**
+   * The hub session can no longer read its repository (reads still fail after the retries):
+   * its read access ran out. Starting it over (`restartSession`) is the way out.
+   */
+  protected readonly unreachable = signal(false);
+  protected readonly launcher = inject(AppLauncher);
+
+  /** Notes a failed read: one the session can no longer make offers to start it over. */
+  private noteReadFailure(err: unknown): void {
+    if (this.launch.address() && isUnreachableRead(err)) this.unreachable.set(true);
+  }
+
+  /**
+   * Starts the app's session over: deletes the user's own session of the app and launches it
+   * again, which leaves the page for the new session's address. The pick is gone with it.
+   */
+  protected restartSession(): void {
+    const target = this.launcher.addressTarget();
+    if (!target) return;
+    const { choreo: _choreo, ...app } = target;
+    void this.launcher.open({ ...app, resetSession: true });
+  }
+
   /** Reads the released recordings again, after they could not be read. */
   protected reloadRecordings(): void {
     this.recordings.set(null);
@@ -612,6 +636,7 @@ export class DiscussionPage implements OnInit {
       const { released } = await this.resources.guidsOf({ released: RELEASED_QUERY_KEY });
       this.recordings.set(releasedFromQuery(await this.run(released, {})));
     } catch (err) {
+      this.noteReadFailure(err);
       this.recordingsError.set(`Die Aufzeichnungen konnten nicht gelesen werden: ${reason(err)}`);
     }
   }
@@ -671,6 +696,7 @@ export class DiscussionPage implements OnInit {
       return true;
     } catch (err) {
       settled();
+      this.noteReadFailure(err);
       if (run === this.opening) {
         this.notice.set(`Die Aufzeichnung konnte nicht aus dem Repository gelesen werden: ${reason(err)}`);
       }
