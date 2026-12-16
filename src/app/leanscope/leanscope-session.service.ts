@@ -16,6 +16,8 @@ import type {
   SpeakMode,
   SpeakResult,
   SseFrame,
+  CommentResult,
+  StepComment,
   Step,
 } from './agent-server.types';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, missingConfig } from './leanscope.config';
@@ -59,6 +61,8 @@ export type SessionState =
  *   continue() → POST …/continue: releases a transition a choreo without autoTransition parked
  *   speak()    → POST …/speak: a step of a recorded conversation, spoken in its persona's voice
  *   cancelSpeech() → DELETE …/speak: supersedes everything speak() asked for
+ *   listComments() / addComment() / deleteComment() → …/steps/<step>/comments: comments on a
+ *              step of a recorded session, on the session token alone
  *
  * Repository reads go through a session as well: see RepositoryResourcesService.
  *
@@ -307,6 +311,56 @@ export class LeanScopeSessionService {
   async cancelSpeech(): Promise<boolean> {
     const res = await this.call('/speak', { method: 'DELETE' });
     return !!res?.ok;
+  }
+
+  /**
+   * The comments on a step of a recorded session, oldest first (`GET …/steps/<step>/comments`).
+   * The step may belong to any recording the session can see; the session token authorizes.
+   */
+  async listComments(stepGuid: string): Promise<CommentResult<StepComment[]>> {
+    const result = await this.commentCall<{ comments?: StepComment[] }>(stepGuid, '', { method: 'GET' });
+    return result.ok ? { ok: true, value: result.value?.comments ?? [] } : result;
+  }
+
+  /** Comments a step of a recorded session (`POST …/steps/<step>/comments`, 1–4000 characters). */
+  async addComment(stepGuid: string, text: string): Promise<CommentResult<StepComment>> {
+    const result = await this.commentCall<StepComment>(stepGuid, '', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!result.ok) return result;
+    return result.value ? { ok: true, value: result.value } : { ok: false, status: 502, message: 'The server answered no comment.' };
+  }
+
+  /** Removes a comment from a step (`DELETE …/steps/<step>/comments/<comment>`). */
+  async deleteComment(stepGuid: string, commentGuid: string): Promise<CommentResult<void>> {
+    const result = await this.commentCall<unknown>(stepGuid, `/${encodeURIComponent(commentGuid)}`, { method: 'DELETE' });
+    return result.ok ? { ok: true, value: undefined } : result;
+  }
+
+  /**
+   * A comment route of the session. Its failures are the caller's to show: they never touch
+   * `error`, which is the session's own state.
+   */
+  private async commentCall<T>(stepGuid: string, rest: string, init: RequestInit): Promise<CommentResult<T | null>> {
+    const session = this._session();
+    if (!session) return { ok: false, status: 0, message: 'No session runs.' };
+    let res: Response;
+    try {
+      res = await this.fetch(`${session.controllerUrl}/steps/${encodeURIComponent(stepGuid)}/comments${rest}`, init);
+    } catch (err) {
+      return { ok: false, status: 0, message: `Could not reach the session: ${messageOf(err)}` };
+    }
+    const body = res.status === 204 ? null : await res.json().catch(() => null);
+    if (res.ok) return { ok: true, value: body as T | null };
+    const error = (body as { error?: { code?: string; message?: string } } | null)?.error;
+    return {
+      ok: false,
+      status: res.status,
+      ...(error?.code ? { code: error.code } : {}),
+      message: error?.message ?? `The comment route answered ${res.status}.`,
+    };
   }
 
   /** Answers the pending question. `answer` matches `pendingQuestion().schema`. */

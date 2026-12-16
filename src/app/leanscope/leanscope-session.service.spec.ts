@@ -87,6 +87,16 @@ function fakeServer() {
       return json({ requestId: requestId ?? 'made-up' }, 202);
     }
     if (method === 'DELETE' && url === `${CONTROLLER}/speak`) return json({ cancelled: true }, 202);
+    const comments = `${CONTROLLER}/steps/step-1/comments`;
+    if (method === 'GET' && url === comments) return json({ comments: [{ guid: 'c1', stepGuid: 'step-1', text: 'plausibel' }] });
+    if (method === 'POST' && url === comments) {
+      const { text } = JSON.parse(String(init?.body)) as { text: string };
+      return json({ guid: 'c2', stepGuid: 'step-1', text, status: 'pending' }, 201);
+    }
+    if (method === 'DELETE' && url === `${comments}/c1`) return new Response(null, { status: 204 });
+    if (url.startsWith(`${CONTROLLER}/steps/hub-step/comments`)) {
+      return json({ error: { code: 'no-write-credential', message: 'no credential' } }, 403);
+    }
     return new Response('not found', { status: 404 });
   });
 
@@ -408,6 +418,38 @@ describe('LeanScopeSessionService', () => {
     await vi.waitFor(() => expect(service.state()).toBe('ended'));
     expect(service.endReason()).toBe('error');
     expect(service.error()).toBe('no credits');
+  });
+
+  it('lists, adds and removes the comments on a recorded step, on the session token', async () => {
+    const { server, service } = setup();
+    await service.start();
+
+    expect(await service.listComments('step-1')).toEqual({
+      ok: true,
+      value: [{ guid: 'c1', stepGuid: 'step-1', text: 'plausibel' }],
+    });
+    expect(await service.addComment('step-1', 'so reden Handwerker')).toEqual({
+      ok: true,
+      value: { guid: 'c2', stepGuid: 'step-1', text: 'so reden Handwerker', status: 'pending' },
+    });
+    const post = server.calls.find((c) => c.method === 'POST' && c.url.endsWith('/steps/step-1/comments'))!;
+    expect(JSON.parse(String(post.init?.body))).toEqual({ text: 'so reden Handwerker' });
+    expect(new Headers(post.init?.headers).get('Authorization')).toBeNull();
+    expect(await service.deleteComment('step-1', 'c1')).toEqual({ ok: true, value: undefined });
+    service.stop();
+  });
+
+  it('tells why a comment was refused, and leaves the session error alone', async () => {
+    const { service } = setup();
+    await service.start();
+    expect(await service.addComment('hub-step', 'x')).toEqual({
+      ok: false,
+      status: 403,
+      code: 'no-write-credential',
+      message: 'no credential',
+    });
+    expect(service.error()).toBeNull();
+    service.stop();
   });
 
   it('cannot speak without a session', async () => {

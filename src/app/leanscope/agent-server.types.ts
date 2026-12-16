@@ -288,6 +288,35 @@ export type SpeakResult =
   | { ok: true; requestId: string }
   | { ok: false; status: number; reason?: string };
 
+/**
+ * A comment on one step of a recorded session (`…/steps/:stepGuid/comments`). Shared data on that
+ * recording, written to its repository; `guid` is its identity (for DELETE).
+ */
+export interface StepComment {
+  guid: string;
+  /** The commented step. */
+  stepGuid: string;
+  /** 1–4000 characters. */
+  text: string;
+  /** Workflow state: `pending` when written, `done` once handled. */
+  status?: string;
+  /** ISO-8601 time it was written. */
+  createdAt?: string;
+  userEmail?: string;
+}
+
+/** Upper bound of a comment's text (the server refuses longer ones with 400). */
+export const STEP_COMMENT_TEXT_MAX = 4000;
+
+/**
+ * The answer of a comment route: the value, or why not. `code` is the server's error code, e.g.
+ * `no-write-credential` (403), `step-not-found` (404), `not-a-recording` (422); status 0 means the
+ * server was not reached.
+ */
+export type CommentResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: number; code?: string; message: string };
+
 /** `parked` frame: the session waits for `POST …/continue` before its next automatic step. */
 export interface ParkedFrame {
   parked: boolean;

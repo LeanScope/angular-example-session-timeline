@@ -269,7 +269,19 @@
       (exportVtt)="exportVtt()"
       (importVtt)="pickVtt()"
       (openRecording)="openRecordingPicker()"
+      [commentCounts]="commentCounts()"
+      (commentOpen)="openComments($event)"
     />
+
+    @if (commentAt(); as at) {
+      <app-comment-popover
+        [stepGuid]="at.guid"
+        [speaker]="at.speaker"
+        [phrase]="at.phrase"
+        [anchor]="at.anchor"
+        (closed)="commentAt.set(null)"
+      />
+    }
 
     @if (player.open()) {
       <app-player-strip

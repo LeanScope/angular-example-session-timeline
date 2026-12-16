@@ -1,0 +1,147 @@
+import { Injectable, computed, inject, signal } from '@angular/core';
+import {
+  STEP_COMMENT_TEXT_MAX,
+  type CommentResult,
+  type StepComment,
+} from '../../../leanscope/agent-server.types';
+import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import { DiscussionService } from './discussion.service';
+
+/** The comments of one phrase (a step of the recording), as far as they are read. */
+export interface StepThread {
+  /** Oldest first; `null` until the first read answered. */
+  comments: StepComment[] | null;
+  /** A read is on its way. */
+  loading: boolean;
+  /** A comment is being written or removed. */
+  saving: boolean;
+  /** Why the last read or write failed, in words for the user. */
+  error: string | null;
+}
+
+const EMPTY: StepThread = { comments: null, loading: false, saving: false, error: null };
+
+/**
+ * The comments on the phrases of the recording shown, through the session's comment routes
+ * (`LeanScopeSessionService.listComments` & co.). A phrase's comments are read when its popover
+ * opens (`load`) and kept per recording, so going back to a recording shows what was read.
+ *
+ * The published `recording-relationships` query returns the comment edges too, but without their
+ * `_guid` (a comment's identity, needed to remove it) and recognisable only by the Comment type's
+ * guid, which this app does not pin. So: one read per phrase, on demand.
+ *
+ * Provided by the page that shows the recording.
+ */
+@Injectable()
+export class CommentService {
+  /** The page's session (`DiscussionService.session`), never the root one. */
+  private readonly session: LeanScopeSessionService = inject(DiscussionService).session;
+
+  /** The threads by recording, then by step. */
+  private readonly all = signal<Record<string, Record<string, StepThread>>>({});
+  private readonly _recording = signal<string | null>(null);
+  /** The recording whose phrases are commented. */
+  readonly recording = this._recording.asReadonly();
+  /** The threads of the recording shown, by step guid. */
+  readonly threads = computed(() => this.all()[this._recording() ?? ''] ?? {});
+  /** How many comments each phrase has, for the phrases read so far. */
+  readonly counts = computed(() => {
+    const counts: Record<string, number> = {};
+    for (const [step, thread] of Object.entries(this.threads())) {
+      if (thread.comments) counts[step] = thread.comments.length;
+    }
+    return counts;
+  });
+
+  /** The recording shown now (or none); its threads read before come back. */
+  show(recording: string | null): void {
+    this._recording.set(recording);
+  }
+
+  /** The thread of one phrase of the recording shown. */
+  thread(stepGuid: string): StepThread {
+    return this.threads()[stepGuid] ?? EMPTY;
+  }
+
+  /** Reads a phrase's comments; again only with `force`, or after a failed read. */
+  async load(stepGuid: string, force = false): Promise<void> {
+    const recording = this._recording();
+    if (!recording) return;
+    const before = this.threadOf(recording, stepGuid);
+    if (before.loading || (before.comments && !force)) return;
+    this.patch(recording, stepGuid, { loading: true, error: null });
+    const result = await this.session.listComments(stepGuid);
+    this.patch(
+      recording,
+      stepGuid,
+      result.ok
+        ? { loading: false, comments: result.value }
+        : { loading: false, error: messageOf(result, 'gelesen') },
+    );
+  }
+
+  /**
+   * Comments a phrase. False (and the thread's `error` says why) when the text is empty or too
+   * long, or the server refused it; the comment shows once the server has it.
+   */
+  async add(stepGuid: string, text: string): Promise<boolean> {
+    const recording = this._recording();
+    const value = text.trim();
+    if (!recording) return false;
+    if (!value || value.length > STEP_COMMENT_TEXT_MAX) {
+      this.patch(recording, stepGuid, {
+        error: value ? `Höchstens ${STEP_COMMENT_TEXT_MAX} Zeichen.` : 'Der Kommentar ist leer.',
+      });
+      return false;
+    }
+    if (this.threadOf(recording, stepGuid).saving) return false;
+    this.patch(recording, stepGuid, { saving: true, error: null });
+    const result = await this.session.addComment(stepGuid, value);
+    if (!result.ok) {
+      this.patch(recording, stepGuid, { saving: false, error: messageOf(result, 'gespeichert') });
+      return false;
+    }
+    const comments = this.threadOf(recording, stepGuid).comments ?? [];
+    this.patch(recording, stepGuid, {
+      saving: false,
+      comments: [...comments.filter((c) => c.guid !== result.value.guid), result.value],
+    });
+    return true;
+  }
+
+  /** Removes a comment from a phrase; one that is gone already is dropped as well. */
+  async remove(stepGuid: string, commentGuid: string): Promise<boolean> {
+    const recording = this._recording();
+    if (!recording || this.threadOf(recording, stepGuid).saving) return false;
+    this.patch(recording, stepGuid, { saving: true, error: null });
+    const result = await this.session.deleteComment(stepGuid, commentGuid);
+    const gone = result.ok || result.code === 'comment-not-found';
+    const comments = this.threadOf(recording, stepGuid).comments;
+    this.patch(recording, stepGuid, {
+      saving: false,
+      ...(gone && comments ? { comments: comments.filter((c) => c.guid !== commentGuid) } : {}),
+      ...(gone || result.ok ? {} : { error: messageOf(result, 'entfernt') }),
+    });
+    return gone;
+  }
+
+  private threadOf(recording: string, stepGuid: string): StepThread {
+    return this.all()[recording]?.[stepGuid] ?? EMPTY;
+  }
+
+  private patch(recording: string, stepGuid: string, change: Partial<StepThread>): void {
+    this.all.update((all) => {
+      const threads = all[recording] ?? {};
+      return { ...all, [recording]: { ...threads, [stepGuid]: { ...(threads[stepGuid] ?? EMPTY), ...change } } };
+    });
+  }
+}
+
+/** Why a comment route said no, in words for the user; `what`: "gelesen", "gespeichert", … */
+export function messageOf(result: Extract<CommentResult<unknown>, { ok: false }>, what: string): string {
+  if (result.code === 'no-write-credential' || result.status === 401) return 'Melde dich an, um zu kommentieren.';
+  if (result.code === 'not-a-recording') return 'Diese Phrase gehört zu keiner Aufzeichnung und kann nicht kommentiert werden.';
+  if (result.code === 'step-not-found') return 'Diese Phrase gibt es in der Aufzeichnung nicht mehr.';
+  if (result.status === 0) return `Der Kommentar konnte nicht ${what} werden: der Server ist nicht erreichbar.`;
+  return `Der Kommentar konnte nicht ${what} werden (${result.status}): ${result.message}`;
+}

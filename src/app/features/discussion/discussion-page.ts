@@ -76,6 +76,8 @@ import { PlayerStrip } from './player/player-strip';
 import { SpeechQueue } from './player/speech-queue';
 import { RecordingTiles } from './ui/recording-tiles';
 import { BusyLine } from './ui/busy-line';
+import { CommentPopover } from './ui/comment-popover';
+import { CommentService } from './state/comment.service';
 
 /**
  * The Panelroom preview at zoom 1, roughly: its width, its height without the speech bubble, and
@@ -122,6 +124,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     RecordingPicker,
     RecordingTiles,
     BusyLine,
+    CommentPopover,
   ],
   providers: [
     StudyStore,
@@ -131,6 +134,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     HubViewState,
     SpeechQueue,
     PlayerService,
+    CommentService,
   ],
   host: {
     '[class.player-mode]': 'player.open()',
@@ -260,6 +264,23 @@ export class DiscussionPage implements OnInit {
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
+  /** The comments on the phrases of the recording shown (read per phrase, kept per recording). */
+  protected readonly comments = inject(CommentService);
+  /**
+   * The phrases can be commented: in the hub, on a repository recording (its steps are a session
+   * record's). Demos, imported files and an own discussion have no comment buttons.
+   */
+  protected readonly commentable = computed(() => this.inHub() && !!this.shownRecording());
+  /** The comment counts for the timeline's buttons; null: no buttons. */
+  protected readonly commentCounts = computed(() => (this.commentable() ? this.comments.counts() : null));
+  /** The phrase whose comments are open, and where its button is. */
+  protected readonly commentAt = signal<{
+    guid: string;
+    speaker: string;
+    phrase: string;
+    anchor: { top: number; bottom: number; left: number };
+  } | null>(null);
+
   /**
    * The demo to show: `?demo[=<name>]`, else the one `npm run demo <name>` built for (APP_DEMO),
    * unless a session is to be followed.
@@ -376,6 +397,14 @@ export class DiscussionPage implements OnInit {
   );
 
   constructor() {
+    // Comments follow the recording shown; an open popover closes when it changes.
+    effect(() => {
+      const recording = this.commentable() ? this.shownRecording() ?? null : null;
+      untracked(() => {
+        if (recording !== this.comments.recording()) this.commentAt.set(null);
+        this.comments.show(recording);
+      });
+    });
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
@@ -560,6 +589,19 @@ export class DiscussionPage implements OnInit {
     // in any state, so playback does not wait for it).
     if (this.inHub()) this.hub.enter('play');
     this.morph(() => this.player.play());
+  }
+
+  /**
+   * A clip's comment button: opens its comments and reads them. In the hub, commenting is the
+   * comment task: the session follows in the background (the routes work in any task).
+   */
+  protected openComments(event: { guid: string; anchor: { top: number; bottom: number; left: number } }): void {
+    if (this.commentAt()?.guid === event.guid) return this.commentAt.set(null);
+    const clip = this.transcript().clips.find((c) => c.guid === event.guid);
+    if (!clip) return;
+    this.commentAt.set({ guid: clip.guid, speaker: clip.speakerName, phrase: clip.text, anchor: event.anchor });
+    void this.comments.load(clip.guid);
+    if (this.inHub() && !this.player.open()) this.hub.enter('comment');
   }
 
   protected closePlayer(): void {

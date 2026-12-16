@@ -157,6 +157,13 @@ export class MultitrackTimeline {
   readonly castRemove = output<string>();
   /** "Übernehmen": the picks answer the asked cast slot. */
   readonly castSubmit = output<CastRole>();
+  /**
+   * The phrases can be commented: a comment button on each clip, with the number of comments of
+   * the phrases read so far (by clip guid). Null: no comment buttons.
+   */
+  readonly commentCounts = input<Record<string, number> | null>(null);
+  /** A clip's comment button: its guid and where the button is (viewport px). */
+  readonly commentOpen = output<{ guid: string; anchor: { top: number; bottom: number; left: number } }>();
 
   protected readonly ui = inject(DiscussionUiState);
   protected readonly levels = DETAIL_LEVELS;
@@ -398,6 +405,17 @@ export class MultitrackTimeline {
 
   /** A click on a cast button in a track head (the heads are vis-timeline DOM, not a template). */
   private castAction(event: MouseEvent): void {
+    const comment = (event.target as Element | null)?.closest?.<HTMLElement>('[data-clip-comment]');
+    if (comment) {
+      event.stopPropagation();
+      event.preventDefault();
+      const rect = comment.getBoundingClientRect();
+      this.commentOpen.emit({
+        guid: comment.dataset['clipComment'] ?? '',
+        anchor: { top: rect.top, bottom: rect.bottom, left: rect.left },
+      });
+      return;
+    }
     const button = (event.target as Element | null)?.closest?.<HTMLElement>('[data-cast-action]');
     if (!button) return;
     event.stopPropagation();
@@ -838,6 +856,7 @@ export class MultitrackTimeline {
     }
 
     const active = untracked(this.activeClip);
+    const counts = this.commentCounts();
     const spans = clipSpans(transcript.clips, length);
     for (const clip of transcript.clips) {
       // The item runs to the speaker's next turn so the text can use the room; only the spoken
@@ -851,7 +870,7 @@ export class MultitrackTimeline {
         start: ms(clip.start),
         end: ms(spanEnd),
         style: `--solid: ${solid.toFixed(2)}%`,
-        content: clipContent(clipLabel(clip), clip.text),
+        content: clipContent(clipLabel(clip), clip.text, counts ? { guid: clip.guid, count: counts[clip.guid] } : null),
         title: `${clip.speakerName}: ${clip.text}`,
         className: this.clipClass(clip, active, selected, openQuestion),
       });
@@ -1002,11 +1021,30 @@ function speakerHead(
  * shows. The item runs on to the speaker's next turn, but only the spoken part (the bubble) takes
  * the pointer: the overflowing text lets it through.
  */
-function clipContent(title: string, value: string): HTMLElement {
+function clipContent(title: string, value: string, comment: { guid: string; count?: number } | null): HTMLElement {
   const el = document.createElement('span');
   el.className = 'clip-content';
   el.append(text('span', '', 'clip-hit'), clipTitle(title), text('span', value, 'clip-text'));
+  if (comment) el.append(commentButton(comment.guid, comment.count));
   return el;
+}
+
+/**
+ * A clip's comment button, at the end of its bubble, with the number of comments once they were
+ * read (handled by `castAction`, like the track heads' buttons).
+ */
+function commentButton(guid: string, count: number | undefined): HTMLElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = count ? 'clip-comment has-comments' : 'clip-comment';
+  button.dataset['clipComment'] = guid;
+  const label = count ? `Kommentare (${count})` : 'Kommentieren';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.append(iconSvg('message'));
+  if (count) button.append(text('span', String(count), 'clip-comment-count'));
+  return button;
 }
 
 /** A title's leading emoji (with variation selectors and joined sequences such as 👩‍💻). */
