@@ -7,7 +7,6 @@ import {
   type ActivatedRouteSnapshot,
   type RouterStateSnapshot,
 } from '@angular/router';
-import { appGuard } from '../../leanscope/auth.guard';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from '../../leanscope/leanscope.config';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
@@ -55,23 +54,32 @@ describe('entryGuard', () => {
   });
 });
 
-describe('appGuard', () => {
-  it('names the picked app resource and asks for a login', () => {
+describe('entryGuard with an app address', () => {
+  const at = (url: string) => ({ url }) as RouterStateSnapshot;
+  const query = (url: string) => Object.fromEntries(new URL(url, 'http://x').searchParams);
+
+  it('runs the app the URL names, and asks for a login keeping the address', () => {
     configure();
-    const result = TestBed.runInInjectionContext(() =>
-      appGuard(routeOf({}, { repositoryId: '7', appGuid: 'app-1' }), { url: '/7/app-1' } as RouterStateSnapshot),
-    );
-    expect(target(result)).toBe('/login?returnUrl=%2F7%2Fapp-1');
-    expect(TestBed.inject(LeanScopeLaunch).app()).toEqual({ _guid: 'app-1' });
-    expect(TestBed.inject(LeanScopeLaunch).repositoryId()).toBe('7');
+    const url = '/?repo=2449&app=reviews&choreo=play-recording';
+    const result = TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url)));
+    expect(target(result)).toBe(`/login?returnUrl=${encodeURIComponent(url)}`);
+    const launch = TestBed.inject(LeanScopeLaunch);
+    expect(launch.address()).toEqual({ repositoryId: 2449, app: 'reviews', choreo: 'play-recording' });
+    expect(launch.app()).toEqual({ ref: 'reviews' });
+    expect(launch.repositoryId()).toBe('2449');
   });
 
-  it('turns away a repository id that is no number', () => {
+  it('lets a signed-in user in', () => {
     configure({ signedIn: true });
-    const result = TestBed.runInInjectionContext(() =>
-      appGuard(routeOf({}, { repositoryId: 'apps', appGuid: 'x' }), state),
-    );
-    expect(target(result)).toBe('/');
+    const url = '/?repo=2449&app=reviews';
+    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url))))).toBe(true);
+  });
+
+  it('sends an address without a repository number to the app picker', () => {
+    configure({ signedIn: true });
+    const url = '/?repo=apps&app=x';
+    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url))))).toBe('/apps');
+    expect(TestBed.inject(LeanScopeLaunch).address()).toBeNull();
   });
 });
 
@@ -98,6 +106,6 @@ describe('LaunchPage', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(LaunchPage);
     await fixture.whenStable();
-    expect(navigate).toHaveBeenCalledWith(['/', '7', 'only']);
+    expect(navigate).toHaveBeenCalledWith(['/'], { queryParams: { repo: '7', app: 'only' } });
   });
 });

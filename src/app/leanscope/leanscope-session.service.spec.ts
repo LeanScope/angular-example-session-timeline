@@ -223,9 +223,9 @@ describe('LeanScopeSessionService', () => {
     expect(service.error()).toContain('Sign in');
   });
 
-  it('launches a picked app resource through the apps route, with the login', async () => {
+  it('launches the app resource the URL names through the apps route, with the login', async () => {
     const { server, service } = setup();
-    TestBed.inject(LeanScopeLaunch).select('7', 'app-1');
+    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=app-1');
     await service.start();
 
     const launch = server.calls[0];
@@ -240,7 +240,7 @@ describe('LeanScopeSessionService', () => {
 
   it('runs a side choreo of a picked app in its repository, not through the apps route', async () => {
     const { server, service } = setup();
-    TestBed.inject(LeanScopeLaunch).select('7', 'app-1');
+    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=app-1');
     await service.start({ choreoScenarioGuid: 'player-1' });
 
     expect(server.calls[0].url).toBe(`${SERVER}/api/v1/sessions`);

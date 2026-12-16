@@ -109,11 +109,6 @@ export class DiscussionPage implements OnInit {
    */
   readonly sessionToken = input<string | undefined>();
   /**
-   * `/<repositoryId>/<appGuid>`: the app resource (Custom Agentic Session App) to run. Without a
-   * session from LeanScope, the page starts that app's session itself.
-   */
-  readonly appGuid = input<string | undefined>();
-  /**
    * `?recording=<scenario guid>`: a recorded discussion of the connected repository (a
    * `Conversation` scenario), read from its steps. No `.vtt` is involved.
    */
@@ -216,8 +211,11 @@ export class DiscussionPage implements OnInit {
   );
   /** Follows a session LeanScope started; the app's own configuration is not needed for it. */
   protected readonly attached = computed(() => !this.isDemo() && !!this.launchToken());
-  /** An app resource was picked: its session brings repository and choreo along. */
-  private readonly appPicked = computed(() => !this.isDemo() && !!this.appGuid()?.trim());
+  /**
+   * The URL names an app resource (`?repo=…&app=…`): its session brings repository and choreo
+   * along. Without a session from LeanScope, the page launches it itself.
+   */
+  private readonly appPicked = computed(() => !this.isDemo() && !!this.launch.address());
   /** What a discussion of its own needs. */
   protected readonly missing = computed(() =>
     this.recorded() || this.attached() || this.appPicked() ? [] : missingConfig(this.config),

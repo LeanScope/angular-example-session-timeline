@@ -45,7 +45,7 @@ export type SessionState =
  *              how the app was opened (see LeanScopeLaunch):
  *              - opened by LeanScope, not signed in: POST …/sessions/<launched token>/handoff, a
  *                sibling session in the launched session's repository, on the same credential
- *              - an app resource picked, its own choreo: POST /api/v1/apps/<guid>/launch (Bearer)
+ *              - the URL names an app, its own choreo: POST /api/v1/apps/<app ref>/launch (Bearer)
  *              - otherwise: POST /api/v1/sessions (Bearer: the signed-in user's login)
  *   attach() → the same for a session created elsewhere (`?sessionToken=` from run-choreo)
  *   step frames update `steps`; after each one, GET …/steps/pending updates `pendingQuestion`
@@ -118,7 +118,7 @@ export class LeanScopeSessionService {
     const launchToken = this.launch.sessionToken();
     if (!this.auth.signedIn() && launchToken) return this.startSibling(overrides);
     const app = this.launch.app();
-    if (app && !overrides.choreoScenarioGuid?.trim()) return this.startApp(app._guid, overrides);
+    if (app && !overrides.choreoScenarioGuid?.trim()) return this.startApp(app.ref, overrides);
 
     this.stop();
     const run = this.run;
@@ -183,14 +183,14 @@ export class LeanScopeSessionService {
    * starts its session with the arguments the resource holds, on its own keys. The session is
    * then followed like an attached one; open its start gate with `begin()`.
    */
-  private async startApp(appGuid: string, overrides: Partial<SessionRequest>): Promise<void> {
+  private async startApp(appRef: string, overrides: Partial<SessionRequest>): Promise<void> {
     this.stop();
     const run = this.run;
     this._state.set('connecting');
     let launched: AppLaunchResponse;
     try {
       launched = await this.apps.launch(
-        appGuid,
+        appRef,
         this.launch.repositoryId(),
         overrides.initialInput ? { initialInput: overrides.initialInput } : undefined,
       );

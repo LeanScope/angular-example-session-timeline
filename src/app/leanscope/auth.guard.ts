@@ -20,16 +20,3 @@ export const authGuard: CanActivateFn = (route, state) => {
   }
   return inject(Router).createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
 };
-
-/**
- * For `/:repositoryId/:appGuid`: names the app resource to run (see `LeanScopeLaunch.select`),
- * then asks for a login like `authGuard`. An app LeanScope opened keeps the session it came with.
- */
-export const appGuard: CanActivateFn = (route, state) => {
-  const launch = inject(LeanScopeLaunch);
-  const repositoryId = route.paramMap.get('repositoryId') ?? '';
-  const appGuid = route.paramMap.get('appGuid') ?? '';
-  if (!/^\d+$/.test(repositoryId) || !appGuid.trim()) return inject(Router).createUrlTree(['/']);
-  launch.select(repositoryId, appGuid);
-  return authGuard(route, state);
-};

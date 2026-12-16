@@ -119,7 +119,26 @@ export interface SessionConfig {
   sessionScenarioGuid?: string;
   sessionRepositoryId?: number | string;
   /** Present when the session was launched from an app resource. */
-  app?: { _guid: string; name: string } | null;
+  app?: { _guid: string; title?: string } | null;
+}
+
+/**
+ * One frame of the `choreo` SSE event's `stack`: root first, the running choreo last. A hub enters
+ * each task (an epic) in the same session and returns to the hub when it ends.
+ */
+export interface ChoreoStackFrame {
+  scenarioGuid: string;
+  /** The choreo's ref on the URL, when it has one. */
+  scenarioCustomId?: string;
+  initialStepGuid?: string;
+  returnStateId?: string;
+  epicNeedGuid?: string;
+  epicStepGuid?: string;
+}
+
+/** Data of the `choreo` SSE event. The whole stack comes every time, and is replayed on connect. */
+export interface ChoreoFrame {
+  stack: ChoreoStackFrame[];
 }
 
 /** One step of a running session, as `GET …/history` and the `step` frame carry it. */

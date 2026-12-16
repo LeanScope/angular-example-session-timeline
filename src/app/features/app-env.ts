@@ -20,13 +20,6 @@ export const EMPTY_APP_ENV: AppEnv = {
   demo: '',
 };
 
-/** The app name when APP_NAME is not set. */
-export const DEFAULT_APP_NAME = 'group-discussion';
-
-/** APP_NAME, else `group-discussion`. */
-export function appNameOf(env: AppEnv): string {
-  return env.name.trim().toLowerCase() || DEFAULT_APP_NAME;
-}
 
 export const APP_ENV = new InjectionToken<AppEnv>('APP_ENV', {
   providedIn: 'root',

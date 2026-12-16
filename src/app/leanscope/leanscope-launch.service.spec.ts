@@ -24,8 +24,12 @@ function setup(jwt: string | null = null) {
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
+    if (url === `${SERVER}/api/v1/sessions/gone/config`) {
+      return json({ error: { code: 'session-ended' } }, 410);
+    }
+    if (url === `${SERVER}/api/v1/sessions/flaky/config`) return new Response('busy', { status: 503 });
     if (url === `${LAUNCHED}/config`) {
-      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
+      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', title: 'Gruppendiskussion' } });
     }
     if (/\/queries\/q-1(\?|$)/.test(url)) return json({ data: { ok: true } });
     if (url.endsWith('/choreo/resources')) {
@@ -37,7 +41,7 @@ function setup(jwt: string | null = null) {
         ],
       });
     }
-    if (url.startsWith(`${SERVER}/api/v1/apps?`)) {
+    if (url === `${SERVER}/api/v1/apps`) {
       return json({
         apps: [
           { _guid: 'b', name: 'group-discussion', title: 'Zweite', repositoryId: 7, repositoryName: 'Stadtwerke' },
@@ -66,37 +70,67 @@ const history = () => ({ state: { kept: true }, replaceState: vi.fn() });
 describe('LeanScopeLaunch', () => {
   afterEach(() => sessionStorage.clear());
 
-  it('takes the session token out of the address bar and reads the session config', async () => {
+  it('takes the session token off the app address and reads the session config', async () => {
     const { launch } = setup();
     const h = history();
-    await launch.capture({ href: 'https://apps.example/group-discussion/7/app-1?sessionToken=launched&view=analysis#x' }, h);
+    await launch.capture(
+      { href: 'https://apps.example/group-discussion/?repo=7&app=reviews&choreo=main&sessionToken=launched#x' },
+      h,
+    );
 
-    expect(h.replaceState).toHaveBeenCalledWith({ kept: true }, '', '/group-discussion/7/app-1?view=analysis#x');
+    expect(h.replaceState).toHaveBeenCalledWith({ kept: true }, '', '/group-discussion/?repo=7&app=reviews&choreo=main#x');
     expect(launch.sessionToken()).toBe('launched');
     expect(launch.mode()).toBe('session');
+    expect(launch.address()).toEqual({ repositoryId: 7, app: 'reviews', choreo: 'main' });
     expect(launch.repositoryId()).toBe('7');
     expect(launch.choreoScenarioGuid()).toBe('entry-1');
-    expect(launch.app()).toEqual({ _guid: 'app-1', name: 'group-discussion' });
+    expect(launch.app()).toEqual({ ref: 'reviews', _guid: 'app-1', title: 'Gruppendiskussion' });
+    expect(JSON.parse(sessionStorage.getItem('leanscope.sessionToken')!)).toEqual({ token: 'launched', appKey: '7/reviews' });
   });
 
-  it('keeps the token for a reload of the same page only', async () => {
+  it('keeps the token for the app it came with only', async () => {
     setup();
-    await TestBed.inject(LeanScopeLaunch).capture({ href: 'https://apps.example/g/7/a?sessionToken=launched' }, history());
+    await TestBed.inject(LeanScopeLaunch).capture({ href: 'https://apps.example/?repo=7&app=reviews&sessionToken=launched' }, history());
 
+    // A reload, also in another task of the same app.
     TestBed.resetTestingModule();
     const reload = setup().launch;
-    await reload.capture({ href: 'https://apps.example/g/7/a' }, history());
+    await reload.capture({ href: 'https://apps.example/?repo=7&app=reviews&choreo=play-recording' }, history());
     expect(reload.sessionToken()).toBe('launched');
 
-    TestBed.resetTestingModule();
-    const unprefixed = setup().launch;
-    await unprefixed.capture({ href: 'https://localhost/7/a' }, history());
-    expect(unprefixed.sessionToken()).toBe('launched');
-
+    // Another app: the token is forgotten for good.
     TestBed.resetTestingModule();
     const other = setup().launch;
-    await other.capture({ href: 'https://apps.example/g/apps' }, history());
+    await other.capture({ href: 'https://apps.example/?repo=7&app=recordings' }, history());
     expect(other.sessionToken()).toBeNull();
+    expect(sessionStorage.getItem('leanscope.sessionToken')).toBeNull();
+  });
+
+  it('forgets the token when the app navigates to another app', async () => {
+    const { launch } = setup();
+    await launch.capture({ href: 'https://apps.example/?repo=7&app=reviews&sessionToken=launched' }, history());
+    launch.locate('?repo=7&app=reviews&choreo=comment-recording');
+    expect(launch.sessionToken()).toBe('launched');
+    launch.locate('?repo=7&app=other');
+    expect(launch.sessionToken()).toBeNull();
+    expect(launch.app()).toEqual({ ref: 'other' });
+    expect(launch.repositoryId()).toBe('7');
+  });
+
+  it('forgets a token whose session is gone, so the app launches again', async () => {
+    const { launch } = setup('jwt');
+    await launch.capture({ href: 'https://apps.example/?repo=7&app=reviews&sessionToken=gone' }, history());
+    expect(launch.sessionToken()).toBeNull();
+    expect(launch.expired()).toBe(true);
+    expect(launch.address()).toEqual({ repositoryId: 7, app: 'reviews' });
+    expect(sessionStorage.getItem('leanscope.sessionToken')).toBeNull();
+  });
+
+  it('keeps a token when the config cannot be read for another reason', async () => {
+    const { launch } = setup();
+    await launch.capture({ href: 'https://apps.example/?repo=7&app=reviews&sessionToken=flaky' }, history());
+    expect(launch.sessionToken()).toBe('flaky');
+    expect(launch.expired()).toBe(false);
   });
 
   it('falls back to the build-time repository and choreo', async () => {
@@ -107,9 +141,9 @@ describe('LeanScopeLaunch', () => {
     expect(launch.repositoryId()).toBe('42');
     expect(launch.choreoScenarioGuid()).toBe('dev-choreo');
 
-    launch.select('7', 'app-1');
+    launch.locate('?repo=7&app=app-1');
     expect(launch.repositoryId()).toBe('7');
-    launch.deselect();
+    launch.forget();
     expect(launch.repositoryId()).toBe('42');
     expect(launch.app()).toBeNull();
   });
@@ -135,7 +169,7 @@ describe('RepositoryResourcesService', () => {
 
   it('reads through the entry session it adopted when signed in, never with the login', async () => {
     const { launch, calls } = setup('jwt');
-    launch.select('7', 'app-1');
+    launch.locate('?repo=7&app=app-1');
     const resources = TestBed.inject(RepositoryResourcesService);
     expect(resources.available).toBe(true);
 
@@ -184,11 +218,12 @@ describe('RepositoryResourcesService', () => {
 });
 
 describe('LeanScopeAppsService', () => {
-  it('lists the app resources of one name, by repository and title', async () => {
+  it('lists the app resources the login reaches, by repository and title', async () => {
     const { calls } = setup('jwt');
-    const apps = await TestBed.inject(LeanScopeAppsService).list('group-discussion');
+    const apps = await TestBed.inject(LeanScopeAppsService).list();
 
-    expect(calls[0].url).toBe(`${SERVER}/api/v1/apps?name=group-discussion`);
+    // No `?name=`: the server answers it with 400 since 0.200.0.
+    expect(calls[0].url).toBe(`${SERVER}/api/v1/apps`);
     expect((calls[0].init?.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt');
     expect(apps.map((a) => a._guid)).toEqual(['c', 'a', 'b']);
   });

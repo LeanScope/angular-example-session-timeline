@@ -6,7 +6,7 @@ import type { AppSummary } from '../../leanscope/agent-server.types';
 import { AppsError, LeanScopeAppsService } from '../../leanscope/leanscope-apps.service';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
-import { APP_ENV, appNameOf } from '../app-env';
+import { appAddressParams } from '../../leanscope/app-address';
 
 /** The app resources of one repository. */
 interface RepositoryGroup {
@@ -17,8 +17,8 @@ interface RepositoryGroup {
 
 /**
  * The start page of a deployed app opened directly, after login: one tile per app resource
- * (Custom Agentic Session App) with this app's name, in every repository the user reaches.
- * A tile opens `/<repositoryId>/<appGuid>`, which starts that app's session.
+ * (Custom Agentic Session App), in every repository the user reaches. A tile opens the app's
+ * address (`/?repo=<repositoryId>&app=<_guid>`), which launches that app's session.
  *
  * LeanScope classic shows the same tiles on its home screen and opens the app itself.
  */
@@ -47,8 +47,8 @@ interface RepositoryGroup {
       <p class="hint" aria-live="polite">Ihre Repositories werden gelesen …</p>
     } @else if (groups()!.length === 0) {
       <p class="hint">
-        In keinem Ihrer Repositories ist eine App „{{ appName }}“ eingerichtet. Legen Sie in LeanScope
-        eine Ressource vom Typ „Custom Agentic Session App“ mit dem Namen „{{ appName }}“ an.
+        In keinem Ihrer Repositories ist eine App eingerichtet. Legen Sie in LeanScope eine Ressource
+        vom Typ „Custom Agentic Session App“ an.
       </p>
     } @else {
       @for (group of groups(); track group.repositoryId) {
@@ -169,7 +169,6 @@ export class LaunchPage implements OnInit {
   private readonly apps = inject(LeanScopeAppsService);
   private readonly launch = inject(LeanScopeLaunch);
   private readonly router = inject(Router);
-  protected readonly appName = appNameOf(inject(APP_ENV));
 
   private readonly list = signal<AppSummary[] | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -197,7 +196,7 @@ export class LaunchPage implements OnInit {
   }
 
   protected open(app: AppSummary): void {
-    void this.router.navigate(['/', `${app.repositoryId}`, app._guid]);
+    void this.router.navigate(['/'], { queryParams: appAddressParams({ repositoryId: app.repositoryId, app: app._guid }) });
   }
 
   protected signOut(): void {
@@ -207,7 +206,7 @@ export class LaunchPage implements OnInit {
 
   private async load(): Promise<void> {
     try {
-      const apps = await this.apps.list(this.appName);
+      const apps = await this.apps.list();
       // With exactly one app there is nothing to pick.
       if (apps.length === 1) return this.open(apps[0]);
       this.list.set(apps);

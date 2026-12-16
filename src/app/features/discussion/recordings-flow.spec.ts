@@ -115,7 +115,7 @@ function setup() {
     const url = String(input);
     calls.push({ url, init });
     if (url === `${SESSION}/config`) {
-      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 2449, app: { _guid: 'app-1', name: 'recordings' } });
+      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 2449, app: { _guid: 'app-1', title: 'Aufnahmen' } });
     }
     if (url === `${SESSION}/events`) return sse({ event: 'actors', data: { actors: [] } }, { event: 'inventory', data: INVENTORY });
     if (url === `${SESSION}/choreo/resources`) {
@@ -148,9 +148,10 @@ describe('the recordings app, launched from LeanScope (0.16.0 behaviour)', () =>
     const { calls, launch } = setup();
     const history = { state: null, replaceState: vi.fn() };
 
-    // 1. LeanScope opens the app with a token: it leaves the address bar, the config is read.
-    await launch.capture({ href: 'https://apps.example/recordings/2449/app-1?sessionToken=launched' }, history);
-    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/recordings/2449/app-1');
+    // 1. LeanScope opens the app's address with a token: it leaves the address bar, the config
+    //    is read. (0.200.0: `?repo&app&choreo` replaced the path `/<name>/<repo>/<app guid>`.)
+    await launch.capture({ href: 'https://apps.example/?repo=2449&app=recordings&sessionToken=launched' }, history);
+    expect(history.replaceState).toHaveBeenCalledWith(null, '', '/?repo=2449&app=recordings');
     expect(launch.sessionUrl()).toBe(SESSION);
     expect(launch.repositoryId()).toBe('2449');
     expect(launch.app()?._guid).toBe('app-1');

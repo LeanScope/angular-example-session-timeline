@@ -6,8 +6,9 @@ import { APP_ENV } from '../app-env';
 import { demoOrAuthGuard } from '../discussion/demo';
 
 /**
- * The start page `/`. It shows the discussion as before when there is something to show without
- * picking an app:
+ * The start page `/`. It shows the discussion when there is something to show without picking an
+ * app:
+ * - an app address (`?repo=…&app=…`, see app-address.ts): that app resource's session,
  * - a session LeanScope opened the app for (`?sessionToken=`),
  * - a demo (`?demo`, APP_DEMO) or a repository recording (`?recording=`),
  * - a build-time choreo or repository (LEANSCOPE_CHOREO_SCENARIO_GUID, LEANSCOPE_REPOSITORY_ID:
@@ -19,8 +20,11 @@ import { demoOrAuthGuard } from '../discussion/demo';
 export const entryGuard: CanActivateFn = (route, state) => {
   const launch = inject(LeanScopeLaunch);
   const params = route.queryParamMap;
-  launch.deselect();
+  // The address may have changed inside the app (e.g. a tile on `/apps`): a token for another
+  // app is forgotten then.
+  launch.locate(new URL(state.url, 'http://app.local').search);
   const direct =
+    !!launch.address() ||
     !!launch.sessionToken() ||
     !!params.get('sessionToken')?.trim() ||
     params.has('demo') ||

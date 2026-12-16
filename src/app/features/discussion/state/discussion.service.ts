@@ -239,7 +239,7 @@ export class DiscussionService {
   }
 
   /**
-   * Starts the session of the app resource picked after login (`/<repositoryId>/<appGuid>`) and
+   * Starts the session of the app resource the URL names (`?repo=…&app=…`) and
    * opens its start gate, as `attach()` does for one LeanScope started: opening it is the start.
    */
   async launchApp(): Promise<void> {

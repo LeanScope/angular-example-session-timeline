@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
 import { AppShell } from './features/shell/app-shell';
-import { appGuard, authGuard } from './leanscope/auth.guard';
+import { authGuard } from './leanscope/auth.guard';
 import { entryGuard } from './features/launch/entry.guard';
 
 export const routes: Routes = [
@@ -19,8 +19,10 @@ export const routes: Routes = [
     path: '',
     pathMatch: 'full',
     component: AppShell,
-    // A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the login)
-    // opens without a login. A deployed app opened directly goes on to `/apps` (see entryGuard).
+    // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
+    // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the
+    // login) opens without a login. A deployed app opened directly goes on to `/apps` (see
+    // entryGuard).
     canActivate: [entryGuard],
     children: [
       {
@@ -51,27 +53,6 @@ export const routes: Routes = [
         title: 'Session · LeanScope MVP',
       },
     ],
-  },
-  {
-    // One app resource: `/<repositoryId>/<appGuid>`. LeanScope opens it with `?sessionToken=`
-    // of the session it started; picked after login, the app starts that session itself.
-    path: ':repositoryId/:appGuid',
-    component: AppShell,
-    canActivate: [appGuard],
-    children: [
-      {
-        path: '',
-        loadComponent: () =>
-          import('./features/discussion/discussion-page').then((m) => m.DiscussionPage),
-        title: 'Gruppendiskussion',
-      },
-    ],
-  },
-  {
-    // The same with the app name in front (`/<name>/<repositoryId>/<appGuid>`): what a launch URL
-    // looks like when the app is served at `/` (`npm start`) instead of under `/<name>/`.
-    path: ':appName/:repositoryId/:appGuid',
-    redirectTo: ':repositoryId/:appGuid',
   },
   { path: '**', redirectTo: '' },
 ];

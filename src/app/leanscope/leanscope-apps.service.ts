@@ -12,9 +12,9 @@ import { LeanScopeAuthService } from './leanscope-auth.service';
  * The app resources (Custom Agentic Session Apps) the signed-in user reaches, as the agent
  * server lists and launches them. Contract: docs/apps-contract.md.
  *
- *   list(name)                    → GET  /api/v1/apps?name=<name>        (Bearer: the login)
+ *   list()                        → GET  /api/v1/apps                    (Bearer: the login)
  *                                   in every repository the login reaches
- *   launch(guid, repositoryId, …) → POST /api/v1/apps/<guid>/launch      (Bearer: the login)
+ *   launch(ref, repositoryId, …)  → POST /api/v1/apps/<app ref>/launch   (Bearer: the login)
  *                                   starts the app's session on the server's keys
  *
  * LeanScope classic uses the same two routes for its home screen.
@@ -25,10 +25,12 @@ export class LeanScopeAppsService {
   private readonly fetch = inject(LEANSCOPE_FETCH);
   private readonly auth = inject(LeanScopeAuthService);
 
-  /** The app resources with this `name` (all of them when empty), sorted by repository and title. */
-  async list(name = ''): Promise<AppSummary[]> {
-    const query = name.trim() ? `?name=${encodeURIComponent(name.trim())}` : '';
-    const res = await this.call(`apps${query}`);
+  /**
+   * The app resources the login reaches, sorted by repository and title. The server lists them
+   * all: it no longer filters by app `name` (0.200.0 answers `?name=` with 400).
+   */
+  async list(): Promise<AppSummary[]> {
+    const res = await this.call('apps');
     const body = (await res.json()) as AppsResponse;
     return [...(body.apps ?? [])].sort(
       (a, b) =>
@@ -37,16 +39,16 @@ export class LeanScopeAppsService {
     );
   }
 
-  /** Starts the session of an app resource. */
+  /** Starts the session of an app resource, named by its ref (`customId`, else `_guid`). */
   async launch(
-    appGuid: string,
+    appRef: string,
     repositoryId: string,
     overrides?: AppLaunchRequest['overrides'],
   ): Promise<AppLaunchResponse> {
     const repository = Number(repositoryId);
     if (!Number.isInteger(repository)) throw new Error(`Not a repository id: "${repositoryId}".`);
     const body: AppLaunchRequest = { repositoryId: repository, ...(overrides ? { overrides } : {}) };
-    const res = await this.call(`apps/${encodeURIComponent(appGuid.trim())}/launch`, {
+    const res = await this.call(`apps/${encodeURIComponent(appRef.trim())}/launch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
