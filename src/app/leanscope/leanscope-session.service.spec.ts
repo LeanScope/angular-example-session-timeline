@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import type { Step } from './agent-server.types';
-import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, type LeanScopeConfig } from './leanscope.config';
+import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, LEANSCOPE_REDIRECT, type LeanScopeConfig } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeSessionService } from './leanscope-session.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
@@ -65,13 +65,15 @@ function fakeServer() {
       });
     }
     if (method === 'POST' && url === `${SERVER}/api/v1/apps/app-1/launch`) {
-      return json({ sessionToken: 'tok', controllerUrl: CONTROLLER, url: 'https://launch', openIn: 'tab' });
+      return json({
+        sessionToken: 'tok',
+        controllerUrl: CONTROLLER,
+        url: 'https://apps.example/?repo=7&app=app-1&choreo=pick-recording&sessionToken=tok',
+        openIn: 'tab',
+      });
     }
     if (url === `${SERVER}/api/v1/sessions/launched/config`) {
-      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', name: 'group-discussion' } });
-    }
-    if (method === 'POST' && url === `${SERVER}/api/v1/sessions/launched/handoff`) {
-      return json({ sessionToken: 'tok', controllerUrl: CONTROLLER, sessionScenarioGuid: 'sibling-1' });
+      return json({ choreoScenarioGuid: 'entry-1', choreoRepositoryId: 7, app: { _guid: 'app-1', title: 'Gruppendiskussion' } });
     }
     if (url === `${CONTROLLER}/history`) return json({ steps: [step('a', 'Hello!')] });
     if (url === `${CONTROLLER}/events`) return new Response(stream, { status: 200 });
@@ -98,14 +100,16 @@ function fakeServer() {
 }
 
 function setup(server = fakeServer(), cfg = config, jwt: string | null = 'login-jwt') {
+  const redirect = vi.fn();
   TestBed.configureTestingModule({
     providers: [
       { provide: LEANSCOPE_CONFIG, useValue: cfg },
       { provide: LeanScopeAuthService, useValue: authOf(jwt) },
       { provide: LEANSCOPE_FETCH, useValue: server.fetchFn },
+      { provide: LEANSCOPE_REDIRECT, useValue: redirect },
     ],
   });
-  return { server, service: TestBed.inject(LeanScopeSessionService) };
+  return { server, redirect, service: TestBed.inject(LeanScopeSessionService) };
 }
 
 describe('LeanScopeSessionService', () => {
@@ -223,19 +227,27 @@ describe('LeanScopeSessionService', () => {
     expect(service.error()).toContain('Sign in');
   });
 
-  it('launches the app resource the URL names through the apps route, with the login', async () => {
-    const { server, service } = setup();
-    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=app-1');
+  it('launches the app resource the URL names with the login, then goes to its address', async () => {
+    const { server, redirect, service } = setup();
+    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=app-1&choreo=play-recording');
     await service.start();
 
     const launch = server.calls[0];
     expect(launch.url).toBe(`${SERVER}/api/v1/apps/app-1/launch`);
     expect((launch.init?.headers as Record<string, string>)['Authorization']).toBe('Bearer login-jwt');
-    expect(JSON.parse(String(launch.init?.body))).toEqual({ repositoryId: 7 });
-    expect(server.calls.some((c) => c.url === `${SERVER}/api/v1/sessions`)).toBe(false);
-    expect(service.session()?.controllerUrl).toBe(CONTROLLER);
-    expect(service.steps().map((s) => s.guid)).toEqual(['a']);
-    service.stop();
+    expect(JSON.parse(String(launch.init?.body))).toEqual({ repositoryId: 7, overrides: { choreo: 'play-recording' } });
+    expect(server.calls).toHaveLength(1);
+    // The page leaves for the session's address; it follows the session there.
+    expect(redirect).toHaveBeenCalledWith('https://apps.example/?repo=7&app=app-1&choreo=pick-recording&sessionToken=tok');
+    expect(service.state()).toBe('connecting');
+  });
+
+  it('says why an app could not be launched', async () => {
+    const { service } = setup();
+    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=nope');
+    await service.start();
+    expect(service.state()).toBe('error');
+    expect(service.error()).toContain('Could not launch the app "nope"');
   });
 
   it('runs a side choreo of a picked app in its repository, not through the apps route', async () => {
@@ -251,22 +263,18 @@ describe('LeanScopeSessionService', () => {
     service.stop();
   });
 
-  it('starts a sibling of the session LeanScope opened the app for, without a login', async () => {
+  it('starts no other session on a session token alone', async () => {
     const { server, service } = setup(fakeServer(), { ...config, choreoScenarioGuid: '', repositoryId: '' }, null);
     const launch = TestBed.inject(LeanScopeLaunch);
     await launch.capture(
-      { href: 'https://apps.example/group-discussion/7/app-1?sessionToken=launched' },
+      { href: 'https://apps.example/?repo=7&app=app-1&sessionToken=launched' },
       { state: null, replaceState: () => undefined },
     );
     await service.start({ choreoScenarioGuid: 'player-1' });
 
-    const sibling = server.calls.find((c) => c.url === `${SERVER}/api/v1/sessions/launched/handoff`);
-    expect(sibling?.method).toBe('POST');
-    expect(sibling?.init?.headers).not.toHaveProperty('Authorization');
-    expect(JSON.parse(String(sibling?.init?.body))).toEqual({ targetScenarioGuid: 'player-1' });
-    expect(service.session()?.sessionScenarioGuid).toBe('sibling-1');
-    expect(service.state()).toBe('working');
-    service.stop();
+    expect(server.calls.map((c) => c.url)).toEqual([`${SERVER}/api/v1/sessions/launched/config`]);
+    expect(service.state()).toBe('error');
+    expect(service.error()).toContain('Sign in');
     launch.forget();
   });
 

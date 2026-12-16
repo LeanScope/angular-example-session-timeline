@@ -278,7 +278,7 @@ export class DiscussionPage implements OnInit {
   );
   /**
    * The accent Play button starts the discussion. Playing a discussion back (in the personas'
-   * voices) comes back later as a handoff session; until then it is off once there are phrases.
+   * voices) comes back with the hub's play task (`/speak`); until then it is off once there are phrases.
    */
   protected readonly playLabel = computed(() =>
     this.hasClips() ? 'Abspielen ist in dieser Version nicht verfügbar' : 'Diskussion starten',
@@ -384,7 +384,7 @@ export class DiscussionPage implements OnInit {
     } else {
       if (token) {
         this.ui.resetPosition();
-        void this.discussion.attach(token);
+        void this.followLaunched();
       } else if (this.appPicked()) {
         this.ui.resetPosition();
         void this.discussion.launchApp();
@@ -392,6 +392,20 @@ export class DiscussionPage implements OnInit {
         void this.discussion.prepare();
       }
     }
+  }
+
+  /**
+   * Follows the session this tab holds a token for, once its config says it still runs. A token
+   * can outlive its session (`404`/`410`): then a signed-in user launches the app again, which
+   * resumes their session with a fresh token, and anyone else signs in first.
+   */
+  private async followLaunched(): Promise<void> {
+    await this.launch.ready();
+    const token = this.launch.sessionToken();
+    if (token) return this.discussion.attach(token);
+    if (!this.launch.expired()) return;
+    if (this.launch.mode() === 'login' && this.appPicked()) return this.discussion.launchApp();
+    void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
   }
 
   protected drop(event: { zone: DropZone; files: File[] }): void {

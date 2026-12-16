@@ -71,45 +71,32 @@ export interface AppsResponse {
   apps: AppSummary[];
 }
 
-/** Body of `POST /api/v1/apps/<_guid>/launch`. */
+/** Body of `POST /api/v1/apps/:appRef/launch`. */
 export interface AppLaunchRequest {
   repositoryId: number;
   /** Only these may differ from what the app resource holds. */
   overrides?: {
-    sessionScenarioGuid?: string;
+    /** Start in this choreo: the app's entry choreo, or one it offers as an epic. A ref. */
+    choreo?: string;
     initialInput?: Record<string, unknown>;
   };
 }
 
-/** Response of `POST /api/v1/apps/<_guid>/launch`. */
+/** Response of `POST /api/v1/apps/:appRef/launch`. */
 export interface AppLaunchResponse {
   sessionToken: string;
   controllerUrl: string;
-  /** Where LeanScope classic opens the app (a launch page of the agent server). */
+  /** The app's address with the token (`<uiBaseUrl>?repo&app&choreo&sessionToken`): go there. */
   url: string;
   openIn?: 'tab' | 'embedded';
-  /** True when the app resource names a session that was already running. */
+  /** The user's session was resumed or joined. Apps do not branch on it. */
   joined?: boolean;
 }
 
-/** Body of `POST …/sessions/<token>/handoff`: a sibling session of the one the token names. */
-export interface HandoffRequest {
-  targetScenarioGuid: string;
-  /** Entry step of the target; absent → the target choreo's own entry step. */
-  initialStateId?: string;
-  /** Join this session of the target instead of starting a fresh one. */
-  sessionScenarioGuid?: string;
-  initialInput?: Record<string, unknown>;
-}
-
-/** Response of `POST …/sessions/<token>/handoff`: the sibling session. */
-export interface SiblingSessionResponse {
-  sessionId?: string;
-  sessionScenarioGuid?: string;
-  sessionToken: string;
-  controllerUrl: string;
-  uiUrl?: string;
-  markdown?: string;
+/** Response of `DELETE /api/v1/apps/:appRef/session`: the user's own session of the app is gone. */
+export interface AppSessionResetResponse {
+  sessionScenarioGuid: string;
+  deleted: boolean;
 }
 
 /** `GET …/config`: what a session was started with. Only the fields this app reads. */

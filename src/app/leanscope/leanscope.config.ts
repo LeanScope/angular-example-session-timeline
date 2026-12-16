@@ -34,6 +34,15 @@ export const LEANSCOPE_FETCH = new InjectionToken<typeof fetch>('LEANSCOPE_FETCH
   factory: () => (input, init) => fetch(input, init),
 });
 
+/**
+ * Leaves the page for `url` without a history entry (`location.replace`), injectable so tests can
+ * see where the app went. An app launch goes to the address the agent server answers with.
+ */
+export const LEANSCOPE_REDIRECT = new InjectionToken<(url: string) => void>('LEANSCOPE_REDIRECT', {
+  providedIn: 'root',
+  factory: () => (url) => window.location.replace(url),
+});
+
 export function provideLeanScope(config: LeanScopeConfig): EnvironmentProviders {
   return makeEnvironmentProviders([{ provide: LEANSCOPE_CONFIG, useValue: config }]);
 }

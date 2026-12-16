@@ -1,7 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type {
   ActorRef,
-  AppLaunchResponse,
   ActorsFrame,
   EndReason,
   GateFrame,
@@ -11,7 +10,6 @@ import type {
   SessionEndingFrame,
   SessionRequest,
   SessionResponse,
-  SiblingSessionResponse,
   SpeakMode,
   SpeakResult,
   SseFrame,
@@ -20,7 +18,7 @@ import type {
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, missingConfig } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
-import { LeanScopeAppsService } from './leanscope-apps.service';
+import { AppLauncher } from './app-launcher.service';
 import { facetGuidOf } from './facet-guid';
 import { PendingUploads, type UploadState } from './pending-uploads';
 import { readSseFrames } from './sse-parser';
@@ -43,10 +41,11 @@ export type SessionState =
  *
  *   start()  → creates a session, then GET …/history and GET …/events (SSE). Which route depends on
  *              how the app was opened (see LeanScopeLaunch):
- *              - opened by LeanScope, not signed in: POST …/sessions/<launched token>/handoff, a
- *                sibling session in the launched session's repository, on the same credential
- *              - the URL names an app, its own choreo: POST /api/v1/apps/<app ref>/launch (Bearer)
+ *              - the app's own session (the URL names an app, or the launched session's config
+ *                does): AppLauncher, POST /api/v1/apps/<app ref>/launch with the login, then the
+ *                page leaves for the address it answers (which brings the token back to attach)
  *              - otherwise: POST /api/v1/sessions (Bearer: the signed-in user's login)
+ *              Every way needs the login: a session token alone starts no other session.
  *   attach() → the same for a session created elsewhere (`?sessionToken=` from run-choreo)
  *   step frames update `steps`; after each one, GET …/steps/pending updates `pendingQuestion`
  *   the actors frame updates `actors` (who the personas of the repository are)
@@ -67,7 +66,7 @@ export class LeanScopeSessionService {
   private readonly fetch = inject(LEANSCOPE_FETCH);
   private readonly auth = inject(LeanScopeAuthService);
   private readonly launch = inject(LeanScopeLaunch);
-  private readonly apps = inject(LeanScopeAppsService);
+  private readonly launcher = inject(AppLauncher);
 
   private readonly _state = signal<SessionState>('idle');
   private readonly _steps = signal<Step[]>([]);
@@ -111,14 +110,18 @@ export class LeanScopeSessionService {
 
   /**
    * Creates a session and follows it. Stops a running one first. Without a choreo in `overrides`
-   * it is the app's entry choreo (LeanScopeLaunch.choreoScenarioGuid); with one, a side session
-   * of that choreo in the same repository.
+   * it is the app's own session (launched, see `startApp`) or the entry choreo's
+   * (LeanScopeLaunch.choreoScenarioGuid); with one, a side session of that choreo in the same
+   * repository.
    */
   async start(overrides: Partial<SessionRequest> = {}): Promise<void> {
-    const launchToken = this.launch.sessionToken();
-    if (!this.auth.signedIn() && launchToken) return this.startSibling(overrides);
-    const app = this.launch.app();
-    if (app && !overrides.choreoScenarioGuid?.trim()) return this.startApp(app.ref, overrides);
+    if (!this.auth.signedIn() && this.launch.sessionToken()) {
+      // 0.200.0: one session per user; a sibling (`/handoff`) is no longer how an app goes on.
+      this.stop();
+      this.fail('Sign in to LeanScope to start another session.');
+      return;
+    }
+    if (this.launch.app() && !overrides.choreoScenarioGuid?.trim()) return this.startApp(overrides);
 
     this.stop();
     const run = this.run;
@@ -179,91 +182,21 @@ export class LeanScopeSessionService {
   }
 
   /**
-   * Launches the app resource the user picked (`POST /api/v1/apps/<guid>/launch`): the server
-   * starts its session with the arguments the resource holds, on its own keys. The session is
-   * then followed like an attached one; open its start gate with `begin()`.
+   * The app's own session: launched with the login (AppLauncher), which creates it on the first
+   * launch and resumes it afterwards. The page then leaves for the session's address and follows
+   * it there (`attach`), so `state` stays `connecting` here unless the launch fails.
    */
-  private async startApp(appRef: string, overrides: Partial<SessionRequest>): Promise<void> {
+  private async startApp(overrides: Partial<SessionRequest>): Promise<void> {
     this.stop();
     const run = this.run;
     this._state.set('connecting');
-    let launched: AppLaunchResponse;
-    try {
-      launched = await this.apps.launch(
-        appRef,
-        this.launch.repositoryId(),
-        overrides.initialInput ? { initialInput: overrides.initialInput } : undefined,
-      );
-    } catch (err) {
-      if (run === this.run) this.fail(`Could not start the app: ${messageOf(err)}`);
-      return;
-    }
-    if (run !== this.run) return;
-    await this.followCreated(run, launched);
-  }
-
-  /**
-   * A session next to the one LeanScope opened the app for, without a login
-   * (`POST …/sessions/<launched token>/handoff`): same repository, credential and API keys. Without
-   * an `initialStateId` the sibling starts at its choreo's entry step.
-   */
-  private async startSibling(overrides: Partial<SessionRequest>): Promise<void> {
-    this.stop();
-    const run = this.run;
-    const controllerUrl = this.launch.controllerUrl();
-    await this.launch.ready();
-    if (run !== this.run) return;
-    const choreo = overrides.choreoScenarioGuid?.trim() || this.launch.choreoScenarioGuid();
-    if (!controllerUrl || !choreo) {
-      this.fail(controllerUrl ? 'Missing configuration: the choreo to start.' : 'Missing session token.');
-      return;
-    }
-    this._state.set('connecting');
-    try {
-      const res = await this.fetch(`${controllerUrl}/handoff`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetScenarioGuid: choreo,
-          ...(overrides.initialInput ? { initialInput: overrides.initialInput } : {}),
-        }),
-      });
-      if (run !== this.run) return;
-      if (!res.ok) {
-        this.fail(
-          res.status === 403 || res.status === 404
-            ? `This session cannot start another one without a login (${res.status}). Sign in to LeanScope.`
-            : `Could not create the session (${res.status}). ${await errorText(res)}`,
-        );
-        return;
-      }
-      const created = (await res.json()) as SiblingSessionResponse;
-      if (run !== this.run) return;
-      await this.followCreated(run, created);
-    } catch (err) {
-      if (run === this.run) this.fail(`Could not reach the agent server: ${messageOf(err)}`);
-    }
-  }
-
-  /** Follows a session the server just created for this app, as `attach()` does. */
-  private async followCreated(
-    run: number,
-    created: { sessionToken: string; controllerUrl: string; sessionScenarioGuid?: string },
-  ): Promise<void> {
-    this._session.set({
-      sessionId: '',
-      sessionScenarioGuid: created.sessionScenarioGuid ?? '',
-      sessionToken: created.sessionToken,
-      controllerUrl: created.controllerUrl,
-      uiUrl: '',
-      markdown: '',
+    const app = this.launch.app()!;
+    const target = this.launcher.addressTarget() ?? { app: app.ref, repositoryId: this.launch.repositoryId() };
+    const leaving = await this.launcher.open({
+      ...target,
+      ...(overrides.initialInput ? { initialInput: overrides.initialInput } : {}),
     });
-    // Whether it waits for its start gate depends on the choreo's config; a gate frame says so.
-    this._state.set('working');
-    await this.loadHistory(run);
-    if (run !== this.run || this._state() === 'error') return;
-    this.follow(run);
-    void this.refreshPending();
+    if (run === this.run && !leaving) this.fail(this.launcher.error() ?? 'Could not launch the app.');
   }
 
   /**
