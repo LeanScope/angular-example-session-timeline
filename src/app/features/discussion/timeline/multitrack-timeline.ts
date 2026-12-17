@@ -664,10 +664,13 @@ export class MultitrackTimeline {
     canvas.addEventListener('click', (event) => this.castAction(event), true);
     canvas.addEventListener('mouseleave', () => {
       this.stopEdgeScroll();
+      // The cursor stays where the line was (Play starts there); "Zum Anfang" takes it back to 0:00.
+      // While playing, the player moves it.
+      const hovered = this.ui.hoverTime();
+      if (hovered !== null && !this.playing()) this.ui.cursorTime.set(hovered);
       this.ui.hoverTime.set(null);
       this.hideGhost();
       this.hideCommentGhost();
-      if (!this.playing()) this.ui.restAtFirstMarker();
     });
     canvas.addEventListener('mousemove', (event) => this.edgeScroll(event));
     canvas.addEventListener('mousedown', () => this.stopEdgeScroll());
