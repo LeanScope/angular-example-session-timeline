@@ -836,6 +836,14 @@ app-multitrack-timeline {
     animation: marker-hint-in 160ms var(--ease-standard);
   }
 
+  // The comments "Zum nächsten Kommentar" landed on: wrapped like the pill's own tooltip.
+  .comment-ghost .comment-peek {
+    top: var(--space-1);
+    width: max-content;
+    max-width: 26rem;
+    white-space: normal;
+  }
+
   // vis-timeline's tooltip, wrapped so that long turns fit inside the timeline.
   .vis-tooltip,
   .marker-hint,

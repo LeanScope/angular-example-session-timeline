@@ -157,6 +157,17 @@
       }
     </div>
   }
+  <!-- After "Zum nächsten Kommentar": that phrase's comments, like the pill's tooltip. -->
+  @if (commentPeek(); as p) {
+    <div class="comment-ghost empty" [style.left.px]="p.x" [style.top.px]="p.top">
+      <span class="comment-hint comment-peek" role="status">
+        <strong>{{ p.heading }}</strong>
+        @for (line of p.lines; track $index) {
+          <br />• {{ line }}
+        }
+      </span>
+    </div>
+  }
   @if (ghost(); as g) {
     <div class="marker ghost" [style.left.px]="g.x" aria-hidden="true">
       <span class="marker-handle"></span>

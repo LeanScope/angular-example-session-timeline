@@ -228,14 +228,33 @@ export class MultitrackTimeline {
     if (!comments) return [];
     return this.transcript()
       .clips.filter((c) => comments[c.guid]?.length)
-      .map((c) => c.start)
-      .sort((a, b) => a - b);
+      .map((c) => ({ time: c.start, guid: c.guid }))
+      .sort((a, b) => a.time - b.time);
   });
   /** The next commented phrase after the cursor (the time selected), if any. */
   protected readonly nextComment = computed(() => {
     const cursor = this.ui.cursorTime();
-    const time = this.commentTimes().find((t) => t > cursor + 0.01);
-    return time === undefined ? null : { time, clock: clockLabel(time) };
+    const next = this.commentTimes().find((c) => c.time > cursor + 0.01);
+    return next ? { ...next, clock: clockLabel(next.time) } : null;
+  });
+  /** The phrase "Zum nächsten Kommentar" landed on: its comments show like a pill's tooltip. */
+  private readonly commentPeekGuid = signal<string | null>(null);
+  protected readonly commentPeek = computed(() => {
+    const guid = this.commentPeekGuid();
+    const frame = this.frame();
+    const row = this.commentRow();
+    if (!guid || !frame || !row) return null;
+    const clip = this.transcript().clips.find((c) => c.guid === guid);
+    const list = this.comments()?.[guid];
+    if (!clip || !list?.length) return null;
+    // The pill sticks to the left edge while its phrase is scrolled past; the tooltip goes with it.
+    const x = Math.min(Math.max(xIn(frame, clip.start), frame.left), frame.left + frame.width);
+    return {
+      x,
+      top: row.top + row.height,
+      heading: `${clip.speakerName} · ${clockLabel(clip.start)}`,
+      lines: commentPreviews(list),
+    };
   });
   protected readonly nextCommentLabel = computed(() => {
     const next = this.nextComment();
@@ -334,6 +353,14 @@ export class MultitrackTimeline {
     });
 
     effect(() => sync(this.groups, this.buildGroups()));
+    // The jumped-to comments stay up while the cursor is in their phrase (also while it plays).
+    effect(() => {
+      const guid = this.commentPeekGuid();
+      if (!guid) return;
+      const clip = this.transcript().clips.find((c) => c.guid === guid);
+      const cursor = this.ui.cursorTime();
+      if (!clip || cursor < clip.start - 0.01 || cursor >= clip.end) this.commentPeekGuid.set(null);
+    });
     effect(() => sync(this.items, this.buildItems()));
     // The speaker's avatar under the cursor line: toggled on the label element, so the groups (and
     // their portraits) are not rebuilt on every turn. A rebuild sets it from the start.
@@ -412,6 +439,7 @@ export class MultitrackTimeline {
     if (!next) return;
     this.seek.emit(next.time);
     this.scrollIntoView(next.time);
+    this.commentPeekGuid.set(next.guid);
   }
 
   /** Scrolls `time` into view (with some air to the edges) if it is not, keeping the zoom. */
@@ -672,7 +700,11 @@ export class MultitrackTimeline {
       this.hideGhost();
       this.hideCommentGhost();
     });
-    canvas.addEventListener('mousemove', (event) => this.edgeScroll(event));
+    canvas.addEventListener('mousemove', (event) => {
+      this.edgeScroll(event);
+      // The pointer is back on the timeline: its own tooltips take over.
+      this.commentPeekGuid.set(null);
+    });
     canvas.addEventListener('mousedown', () => this.stopEdgeScroll());
 
     this.timeline = timeline;
@@ -1208,12 +1240,16 @@ function commentPill(guid: string, count: number): HTMLElement {
 
 /** A pill's tooltip: whose phrase, when, and what its comments say (escaped: vis sets it as HTML). */
 function commentTooltip(clip: Clip, comments: readonly StepComment[]): string {
-  const lines = comments.map((c) => {
-    const value = c.text.trim();
-    const short = value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
-    return `• ${escapeHtml(short)}`;
-  });
+  const lines = commentPreviews(comments).map((line) => `• ${escapeHtml(line)}`);
   return `<strong>${escapeHtml(clip.speakerName)} · ${clockLabel(clip.start)}</strong><br>${lines.join('<br>')}`;
+}
+
+/** The comments' texts, each cut to a preview. */
+function commentPreviews(comments: readonly StepComment[]): string[] {
+  return comments.map((c) => {
+    const value = c.text.trim();
+    return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
+  });
 }
 
 function escapeHtml(value: string): string {
