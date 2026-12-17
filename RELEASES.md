@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.19.1 — 2026-12-17
+
+**A second question in the Analyse tab gets its answer.**
+
+- **The question goes in with the option.** After an answer the session offers "Frage stellen"
+  or "Zurück zur Übersicht" as options without their own form; the app now sends the question
+  together with the option (`{ selectedNeed, needInput: { message } }`) and, should the session
+  still ask for the text alone, sends it there again.
+- **Workaround: the question names the recording.** The task's answering step does not see the
+  `selectedRecording` answered in the 📂 task, so the app appends `(selectedRecording: <guid>)`
+  to each question (`withRecording` in `state/analysis.ts`; the tab shows the question as typed).
+  To be removed once the agent server shows a task the answers of earlier tasks in the session.
+- While the analysis runs, the console logs what the session asks (`[analysis] the session
+  asks …`), marked whether the tab understood it.
+- In repository 2449, the answering step's prompt now carries tested `uxmData` queries and a
+  retry rule (not part of this build).
+
 ## 0.19.0 — 2026-12-17
 
 **The Analyse tab asks questions about the recording picked** and shows qualitative answers.

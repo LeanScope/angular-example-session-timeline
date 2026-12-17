@@ -90,9 +90,14 @@ export class HubViewState {
   readonly switching = computed(() => this.pending() !== null && this.pending() !== this.running());
 
   /** The hub's question while it asks, with its options as the server offers them right now. */
-  readonly choice = computed(() => hubChoiceOf(this.session.pendingQuestion()));
+  readonly choice = computed(() =>
+    // While the analysis runs, its "another question, or back?" is its own, never the hub's.
+    this.running() === 'analysis' ? null : hubChoiceOf(this.session.pendingQuestion()),
+  );
+  /** The analysis runs: its own choice may offer its ways on as bare options. */
+  private readonly inTaskChoice = computed(() => this.running() === 'analysis');
   /** The running task can be left: it asks its `back` facet. */
-  readonly canGoBack = computed(() => backAnswerOf(this.session.pendingQuestion()) !== null);
+  readonly canGoBack = computed(() => backAnswerOf(this.session.pendingQuestion(), this.inTaskChoice()) !== null);
   /**
    * The browse task asks for a recording: the one picked so far (`null`: none yet); `undefined`
    * while nothing asks for one.
@@ -125,7 +130,7 @@ export class HubViewState {
   /** Something is on its way: an answer, a switch, or a pick waiting for browse to ask. */
   readonly busy = computed(() => !!this._submitting() || this.switching() || !!this.queued());
   /** The analysis takes a question about the recording now; `null` while it does not. */
-  readonly ask = computed(() => questionAskOf(this.session.pendingQuestion()));
+  readonly ask = computed(() => questionAskOf(this.session.pendingQuestion(), this.inTaskChoice()));
   /** The pending question is one this app answers itself (hub choice, recording, back, a question). */
   readonly answersHere = computed(
     () => !!this.choice() || this.recordingAsked() !== undefined || this.canGoBack() || !!this.ask(),
@@ -264,7 +269,7 @@ export class HubViewState {
 
   /** Leaves the running task for the hub, by answering its `back` facet. */
   async back(): Promise<boolean> {
-    const answer = backAnswerOf(this.session.pendingQuestion());
+    const answer = backAnswerOf(this.session.pendingQuestion(), this.inTaskChoice());
     if (!answer || this._submitting()) return false;
     return this.answer('back', answer, 'hub');
   }

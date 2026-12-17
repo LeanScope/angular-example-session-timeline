@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
-import { AnalysisState, answerAfter } from './analysis';
+import { AnalysisState, answerAfter, withRecording } from './analysis';
 import { DiscussionService } from './discussion.service';
 import { HubViewState } from './hub-view';
 
@@ -16,6 +16,13 @@ describe('answerAfter', () => {
 
   it('is null while no answer has come', () => {
     expect(answerAfter([agent('Hallo'), human('{"message":"Wer?"}')], 1)).toBeNull();
+  });
+});
+
+describe('withRecording (workaround)', () => {
+  it('names the recording after the question, and leaves it alone without one', () => {
+    expect(withRecording('Wer?', 'rec-1')).toBe('Wer?\n\n(selectedRecording: rec-1)');
+    expect(withRecording('Wer?', null)).toBe('Wer?');
   });
 });
 
@@ -51,10 +58,11 @@ describe('AnalysisState', () => {
     const analysis = TestBed.inject(AnalysisState);
     expect(TestBed.inject(HubViewState).running()).toBe('analysis');
     expect(analysis.canAsk()).toBe(true);
-    expect(analysis.maxLength()).toBe(150);
+    // WORKAROUND (see `withRecording`): the recording’s note takes room from the question.
+    expect(analysis.maxLength()).toBe(150 - '\n\n(selectedRecording: rec-1)'.length);
 
     expect(await analysis.ask('  Wer spricht am meisten? ')).toBe(true);
-    expect(submit).toHaveBeenCalledWith({ message: 'Wer spricht am meisten?' });
+    expect(submit).toHaveBeenCalledWith({ message: 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)' });
     expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
     expect(analysis.waiting()).toBe(true);
     expect(analysis.canAsk()).toBe(false);
@@ -62,6 +70,42 @@ describe('AnalysisState', () => {
     steps.update((list) => [...list, human('{"message":"Wer spricht am meisten?"}'), agent('Vor allem **Maren**.')]);
     expect(analysis.turns()[0].answer).toBe('Vor allem **Maren**.');
     expect(analysis.waiting()).toBe(false);
+  });
+
+  it('sends the question with the option of the task’s own choice, and again when asked on its own', async () => {
+    const analysis = TestBed.inject(AnalysisState);
+    pendingQuestion.set({
+      guid: 'answer-step',
+      fieldKeys: ['selectedNeed'],
+      required: ['selectedNeed'],
+      schema: {
+        type: 'object',
+        properties: {
+          selectedNeed: {
+            type: 'string',
+            oneOf: [
+              { const: 'need-back', title: 'Zurück zur Übersicht' },
+              { const: 'need-ask', title: 'Frage stellen' },
+            ],
+          },
+        },
+      },
+    });
+    expect(analysis.canAsk()).toBe(true);
+
+    expect(await analysis.ask('Wer fand die Plakate am besten?')).toBe(true);
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-ask', needInput: { message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' } });
+    expect(analysis.turns()).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: null }]);
+
+    // The session asks for the text on its own before it answers: it goes in again.
+    pendingQuestion.set(messageAsk);
+    TestBed.tick();
+    expect(submit).toHaveBeenLastCalledWith({ message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' });
+    expect(submit).toHaveBeenCalledTimes(2);
+
+    pendingQuestion.set(null);
+    steps.update((list) => [...list, human('{"message":"…"}'), agent('**Sandra** mag die Zwei.')]);
+    expect(analysis.turns()).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: '**Sandra** mag die Zwei.' }]);
   });
 
   it('drops the question when the session does not take it', async () => {

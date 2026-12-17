@@ -98,6 +98,12 @@ describe('backAnswerOf', () => {
     expect(backAnswerOf(analysisChoice)).toEqual({ selectedNeed: 'need-back', needInput: { back: true } });
   });
 
+  it('picks the bare way back in a task’s own choice, and only there', () => {
+    expect(backAnswerOf(bareChoice, true)).toEqual({ selectedNeed: 'need-back' });
+    expect(backAnswerOf(bareChoice)).toBeNull();
+    expect(backAnswerOf(hubQuestion(), true)).toBeNull();
+  });
+
   it('is nothing while no task asks for it', () => {
     expect(backAnswerOf(hubQuestion())).toBeNull();
     expect(backAnswerOf(null)).toBeNull();
@@ -115,7 +121,54 @@ describe('viewHintOf', () => {
   });
 });
 
+/** The same choice with bare options: the session asks the picked need's form next. */
+const bareChoice: PendingQuestion = {
+  guid: 'answer-step',
+  fieldKeys: ['selectedNeed'],
+  required: ['selectedNeed'],
+  schema: {
+    type: 'object',
+    properties: {
+      selectedNeed: {
+        type: 'string',
+        oneOf: [
+          { const: 'need-back', title: 'Zurück zur Übersicht' },
+          { const: 'need-ask', title: 'Frage stellen' },
+        ],
+      },
+    },
+  },
+};
+
 describe('questionAskOf', () => {
+  it('sends the question with the option that is not the way back, in a task’s bare choice', () => {
+    const asked = questionAskOf(bareChoice, true)!;
+    expect(asked.viaOption).toBe(true);
+    expect(asked.answer('Wer?')).toEqual({ selectedNeed: 'need-ask', needInput: { message: 'Wer?' } });
+    expect(questionAskOf(bareChoice)).toBeNull();
+  });
+
+  it('writes the question into the option form’s own text field', () => {
+    const custom: PendingQuestion = {
+      ...bareChoice,
+      schema: {
+        type: 'object',
+        properties: {
+          selectedNeed: {
+            type: 'string',
+            oneOf: [
+              { const: 'need-back', title: 'Zurück', inputSchema: { type: 'object', properties: { back: { type: 'boolean' } } } },
+              { const: 'need-ask', title: 'Weiter', inputSchema: { type: 'object', properties: { frage: { type: 'string', maxLength: 90 } } } },
+            ],
+          },
+        },
+      },
+    };
+    const asked = questionAskOf(custom, true)!;
+    expect(asked.maxLength).toBe(90);
+    expect(asked.answer('Wer?')).toEqual({ selectedNeed: 'need-ask', needInput: { frage: 'Wer?' } });
+  });
+
   it('asks the question as the task’s `message` form on entry', () => {
     const asked = questionAskOf(ask({ message: { type: 'string', maxLength: 200 } }))!;
     expect(asked.maxLength).toBe(200);

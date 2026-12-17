@@ -98,12 +98,18 @@ export function hubChoiceOf(question: PendingQuestion | null | undefined): HubCh
  * facet, or as the option of a need choice whose form is that facet (the analysis offers it after
  * every answer): `{ selectedNeed, needInput: { back } }`. Pure.
  */
-export function backAnswerOf(question: PendingQuestion | null | undefined): Record<string, unknown> | null {
+export function backAnswerOf(
+  question: PendingQuestion | null | undefined,
+  inTaskChoice = false,
+): Record<string, unknown> | null {
   const field = question?.schema?.properties?.[BACK_FIELD];
   if (field) return { [BACK_FIELD]: valueFor(field) };
   const option = optionAsking(question, BACK_FIELD);
-  if (!option) return null;
-  return { [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [BACK_FIELD]: valueFor(option.field) } };
+  if (option) return { [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [BACK_FIELD]: valueFor(option.field) } };
+  // A task's own choice may offer the way back as a bare option: picking it, the session asks
+  // its `back` facet next (answered as above), or returns at once.
+  const bare = inTaskChoice ? choiceEntriesOf(question).find((o) => isBackTitle(o.title)) : undefined;
+  return bare ? { [HUB_CHOICE_FIELD]: bare.value } : null;
 }
 
 /** The analysis task's question field (🔎 Aufnahme befragen): free text, a 💬 Message facet. */
@@ -124,25 +130,85 @@ export interface QuestionAsk {
   maxLength?: number;
   /** The answer that asks `text`. */
   answer(text: string): Record<string, unknown>;
+  /**
+   * Answered by picking an option of the task's own choice (the text rides along as its
+   * `needInput`): the session may still ask for the text on its own afterwards.
+   */
+  viaOption?: boolean;
 }
 
 /**
  * When `question` takes a question about the recording: the analysis asks it as its `message`
- * form on entry, and afterwards as the form of a need-choice option ("Frage stellen"),
- * answered `{ selectedNeed, needInput: { message } }`. `null` when nothing asks for one. Pure.
+ * form on entry, and afterwards through the option of its own need choice that is not the way
+ * back ("Frage stellen"), answered `{ selectedNeed, needInput: { message } }` in one go. The
+ * field is the option form's `message`, else its first text field, else `message` (the server
+ * ignores `needInput` for an option without a form). A choice is only read as the task's own
+ * with `inTaskChoice`. `null` when nothing asks for a question. Pure.
  */
-export function questionAskOf(question: PendingQuestion | null | undefined): QuestionAsk | null {
+export function questionAskOf(
+  question: PendingQuestion | null | undefined,
+  inTaskChoice = false,
+): QuestionAsk | null {
   const properties = question?.schema?.properties;
   const direct = properties?.[QUESTION_FIELD];
   if (direct && !properties?.[HUB_CHOICE_FIELD]) {
     return { ...maxLengthOf(direct), answer: (text) => ({ [QUESTION_FIELD]: text }) };
   }
   const option = optionAsking(question, QUESTION_FIELD);
-  if (!option) return null;
+  if (option) {
+    return {
+      ...maxLengthOf(option.field),
+      viaOption: true,
+      answer: (text) => ({ [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [QUESTION_FIELD]: text } }),
+    };
+  }
+  if (!inTaskChoice) return null;
+  const entry = choiceEntriesOf(question).find((o) => !isBackTitle(o.title) && !formAsks(o.form, BACK_FIELD));
+  if (!entry) return null;
+  const field = textFieldOf(entry.form);
   return {
-    ...maxLengthOf(option.field),
-    answer: (text) => ({ [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [QUESTION_FIELD]: text } }),
+    ...(field ? maxLengthOf(field.schema) : {}),
+    viaOption: true,
+    answer: (text) => ({ [HUB_CHOICE_FIELD]: entry.value, [NEED_INPUT_FIELD]: { [field?.key ?? QUESTION_FIELD]: text } }),
   };
+}
+
+/** The enabled options of a need choice with their own forms, in the server's order. */
+function choiceEntriesOf(
+  question: PendingQuestion | null | undefined,
+): { value: string; title: string; form?: AnswerSchema }[] {
+  const entries = question?.schema?.properties?.[HUB_CHOICE_FIELD]?.oneOf;
+  if (!Array.isArray(entries)) return [];
+  return entries
+    .filter((o) => o?.['disabled'] !== true && typeof o?.const === 'string' && o.const.trim())
+    .map((o) => {
+      const form = o[OPTION_INPUT_SCHEMA];
+      return {
+        value: o.const as string,
+        title: typeof o.title === 'string' ? o.title : '',
+        ...(isSchema(form) ? { form } : {}),
+      };
+    });
+}
+
+function formAsks(form: AnswerSchema | undefined, key: string): boolean {
+  return !!form?.properties?.[key];
+}
+
+/** The form's question field: `message`, else its first text field. */
+function textFieldOf(form: AnswerSchema | undefined): { key: string; schema: AnswerPropertySchema } | null {
+  const properties = form?.properties ?? {};
+  if (properties[QUESTION_FIELD]) return { key: QUESTION_FIELD, schema: properties[QUESTION_FIELD] };
+  for (const [key, schema] of Object.entries(properties)) {
+    const types = Array.isArray(schema?.type) ? schema.type : [schema?.type];
+    if (types.includes('string')) return { key, schema };
+  }
+  return null;
+}
+
+/** An option that leads back to the hub, by its title. */
+function isBackTitle(title: string): boolean {
+  return /zurück|übersicht|back|beend|fertig/i.test(title.normalize('NFC'));
 }
 
 /** The enabled need-choice option whose own form asks `key`, with that field. */
