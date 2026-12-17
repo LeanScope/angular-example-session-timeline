@@ -31,8 +31,12 @@ export const environment: { leanscope: LeanScopeConfig; app: AppEnv } = {
     /** The LeanScope Agent Server (REST + SSE). API docs: <agentServerUrl>/api/v1/docs */
     agentServerUrl: defined?.agentServerUrl?.trim() || 'https://dev.api.agents.leanscope.ai',
 
-    /** The agent server's own UI. The session's chat shows in its support widget. */
-    agentUiUrl: 'https://dev.agents.leanscope.ai',
+    /**
+     * The agent server's own UI. The session's chat shows in its support widget. Empty for now:
+     * the widget is off, and the page answers the session's questions itself. To bring it back,
+     * set 'https://dev.agents.leanscope.ai' again.
+     */
+    agentUiUrl: '',
 
     /** Language the session speaks, e.g. 'en' or 'de'. */
     locale: 'de',
