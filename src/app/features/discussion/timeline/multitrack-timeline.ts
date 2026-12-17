@@ -990,20 +990,26 @@ export class MultitrackTimeline {
 
     const comments = this.comments();
     if (comments) {
-      for (const clip of transcript.clips) {
+      const commented = transcript.clips
+        .filter((c) => comments[c.guid]?.length)
+        .sort((a, b) => a.start - b.start);
+      commented.forEach((clip, i) => {
         const list = comments[clip.guid];
-        if (!list?.length) continue;
         items.push({
           id: `comment:${clip.guid}`,
           group: COMMENTS,
-          type: 'box',
+          // A range up to the next commented phrase, so that 'auto' keeps the pill at the left
+          // edge while it is scrolled past, like a question badge. Only the pill is drawn.
+          type: 'range',
           start: ms(clip.start),
+          end: ms(Math.max(commented[i + 1]?.start ?? length, clip.start + 1)),
+          align: 'auto',
           content: commentPill(clip.guid, list.length),
           title: commentTooltip(clip, list),
           className: 'comment-mark',
           selectable: false,
         });
-      }
+      });
     }
 
     const active = untracked(this.activeClip);

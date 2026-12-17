@@ -740,21 +740,29 @@ app-multitrack-timeline {
     cursor: pointer;
   }
 
-  // A commented phrase: a white pill at the phrase's start. vis-timeline's box frame stays invisible.
+  // A commented phrase: a white pill at the phrase's start, sticking to the left edge while the
+  // range (up to the next commented phrase) runs. vis-timeline's range frame stays invisible.
   .vis-item.comment-mark {
+    top: 50% !important;
+    translate: 0 -50%;
     border: 0;
     background: transparent;
     box-shadow: none;
+    // Only the pill takes the pointer; the rest of the range is empty row (a click comments).
+    pointer-events: none;
 
     .vis-item-content {
       padding: 0;
     }
-  }
 
-  // A box's stem and dot (the pill alone marks the phrase; `align: 'left'` starts it there).
-  .vis-line.comment-mark,
-  .vis-dot.comment-mark {
-    display: none;
+    // A range shorter than its pill still shows the whole pill.
+    .vis-item-overflow {
+      overflow: visible;
+    }
+
+    .comment-pill {
+      pointer-events: auto;
+    }
   }
 
   .comment-pill {
