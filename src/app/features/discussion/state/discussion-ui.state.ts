@@ -104,6 +104,15 @@ export class DiscussionUiState {
     this.markers.update((all) => all.filter((m) => m !== time));
   }
 
+  /**
+   * The mouse left the timeline: the cursor rests on the first marker, so Play starts there. No
+   * markers: it stays where it is.
+   */
+  restAtFirstMarker(): void {
+    const first = this.markers()[0];
+    if (first !== undefined) this.cursorTime.set(first);
+  }
+
   /** A new discussion or recording: cursor back to the start, no markers. */
   resetPosition(): void {
     this.cursorTime.set(0);

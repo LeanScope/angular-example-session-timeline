@@ -497,6 +497,54 @@ app-multitrack-timeline {
     pointer-events: auto;
   }
 
+  // Out of view: only the handle, inside the time axis at its edge, pointing to where the marker is.
+  .marker.pinned-left,
+  .marker.pinned-right {
+    &::before {
+      display: none;
+    }
+
+    .marker-remove {
+      display: none;
+    }
+
+    .marker-handle {
+      width: calc(var(--handle-h) + 0.25rem);
+      height: var(--handle-w);
+
+      &::before {
+        left: auto;
+        top: 0;
+        bottom: auto;
+        width: var(--handle-h);
+        height: var(--handle-w);
+        transform: none;
+      }
+
+      &:hover::before {
+        transform: scale(1.12);
+      }
+    }
+  }
+
+  .marker.pinned-left .marker-handle {
+    transform: none;
+
+    &::before {
+      left: 0;
+      clip-path: polygon(0 50%, 38% 0, 100% 0, 100% 100%, 38% 100%);
+    }
+  }
+
+  .marker.pinned-right .marker-handle {
+    transform: translateX(-100%);
+
+    &::before {
+      right: 0;
+      clip-path: polygon(0 0, 62% 0, 100% 50%, 62% 100%, 0 100%);
+    }
+  }
+
   // The ghost under the mouse in the time axis: what a click would set.
   .marker.ghost {
     &::before {

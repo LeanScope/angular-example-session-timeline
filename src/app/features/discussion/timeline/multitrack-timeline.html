@@ -97,15 +97,22 @@
     </button>
   </div>
 
-  <!-- Markers over vis-timeline: a handle in the time axis, a line across the tracks. -->
+  <!-- Markers over vis-timeline: a handle in the time axis, a line across the tracks. Out of view,
+       only the handle, stuck to that edge of the time axis. -->
   @for (marker of markerViews(); track marker.time) {
-    <div class="marker" [class.snapped]="marker.snapped" [style.left.px]="marker.x">
+    <div
+      class="marker"
+      [class.snapped]="marker.snapped"
+      [class.pinned-left]="marker.pinned === 'left'"
+      [class.pinned-right]="marker.pinned === 'right'"
+      [style.left.px]="marker.x"
+    >
       <button
         type="button"
         class="marker-handle"
         [title]="'Zum Marker springen (' + marker.clock + ')'"
         [attr.aria-label]="'Zum Marker springen, ' + marker.clock"
-        (click)="jumpTo(marker.time)"
+        (click)="jumpTo(marker.time, marker.pinned)"
         (mouseenter)="previewMarker(marker.time)"
         (mouseleave)="previewMarker(null)"
         (keydown.delete)="removeMarker(marker.time, $event)"

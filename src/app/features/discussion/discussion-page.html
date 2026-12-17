@@ -272,6 +272,7 @@
       [moderatorRole]="discussion.moderatorRole()"
       [playLabel]="playLabel()"
       [playDisabled]="hasClips() ? player.missing().length > 0 : startDisabled()"
+      [playing]="player.playing()"
       [restartDisabled]="startDisabled()"
       [cast]="timelineCast()"
       (castPick)="pickCast($event)"

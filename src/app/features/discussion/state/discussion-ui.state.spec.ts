@@ -34,4 +34,14 @@ describe('DiscussionUiState markers', () => {
     expect(ui.cursorTime()).toBe(0);
     expect(ui.markers()).toEqual([]);
   });
+
+  it('rests the cursor on the first marker, or leaves it without markers', () => {
+    ui.cursorTime.set(42);
+    ui.restAtFirstMarker();
+    expect(ui.cursorTime()).toBe(42);
+    ui.addMarker(30);
+    ui.addMarker(12);
+    ui.restAtFirstMarker();
+    expect(ui.cursorTime()).toBe(12);
+  });
 });

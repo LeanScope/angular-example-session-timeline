@@ -141,6 +141,8 @@ export class MultitrackTimeline {
   readonly playLabel = input('Diskussion starten');
   /** The Play button is off, e.g. while a discussion runs or the setup is incomplete. */
   readonly playDisabled = input(false);
+  /** A recording is playing: the player moves the cursor, leaving the timeline doesn't. */
+  readonly playing = input(false);
   /** The accent Play button: starts the discussion, or plays it once there is something to hear. */
   readonly play = output<void>();
   /** "Zum Anfang": the cursor back to 0:00. */
@@ -186,14 +188,26 @@ export class MultitrackTimeline {
   /** The mouse rests on the time axis: the ghost explains what a click does. */
   protected readonly ghostHint = signal(false);
   private hintTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The markers in view, with their position (px within the canvas). */
+  /**
+   * The markers with their position (px within the canvas). One out of view sticks to that edge
+   * of the time axis (`pinned`), so it is plain that the cursor does not rest at the start.
+   */
   protected readonly markerViews = computed(() => {
     const frame = this.frame();
     if (!frame) return [];
     const preview = this.ui.previewTime();
-    return this.ui.markers()
-      .map((time) => ({ time, x: xIn(frame, time), clock: clockLabel(time), snapped: time === preview }))
-      .filter((m) => m.x >= frame.left && m.x <= frame.left + frame.width);
+    const right = frame.left + frame.width;
+    return this.ui.markers().map((time) => {
+      const x = xIn(frame, time);
+      const pinned: 'left' | 'right' | null = x < frame.left ? 'left' : x > right ? 'right' : null;
+      return {
+        time,
+        x: Math.min(right, Math.max(frame.left, x)),
+        pinned,
+        clock: clockLabel(time),
+        snapped: time === preview,
+      };
+    });
   });
   protected readonly ghost = computed(() => {
     const frame = this.frame();
@@ -344,9 +358,10 @@ export class MultitrackTimeline {
     }
   }
 
-  /** A marker's handle: the cursor jumps to it. */
-  protected jumpTo(time: number): void {
+  /** A marker's handle: the cursor jumps to it; one stuck to an edge scrolls into view. */
+  protected jumpTo(time: number, pinned: 'left' | 'right' | null = null): void {
     this.ui.cursorTime.set(time);
+    if (pinned) this.timeline?.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
   }
 
   /** Over a handle the line shows where a click on it leads. */
@@ -576,6 +591,7 @@ export class MultitrackTimeline {
       this.stopEdgeScroll();
       this.ui.hoverTime.set(null);
       this.hideGhost();
+      if (!this.playing()) this.ui.restAtFirstMarker();
     });
     canvas.addEventListener('mousemove', (event) => this.edgeScroll(event));
     canvas.addEventListener('mousedown', () => this.stopEdgeScroll());
