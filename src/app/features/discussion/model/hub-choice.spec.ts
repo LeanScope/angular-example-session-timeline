@@ -1,5 +1,5 @@
 import type { PendingQuestion } from '../../../leanscope/agent-server.types';
-import { backAnswerOf, hubChoiceOf, keptRecordingOf, recordingAskedBy, viewHintOf } from './hub-choice';
+import { backAnswerOf, hubChoiceOf, keptRecordingOf, questionAskOf, recordingAskedBy, viewHintOf } from './hub-choice';
 
 /** The hub's question as the agent server asks it (`need-choice-schema.ts`), play and comment still gated. */
 function hubQuestion(gated = true): PendingQuestion {
@@ -35,6 +35,32 @@ const ask = (properties: Record<string, unknown>): PendingQuestion => ({
   schema: { type: 'object', properties: properties as never },
 });
 
+/**
+ * What 🔎 Aufnahme befragen asks after each answer (agent server `need-choice-schema.ts`): ask
+ * again, or back to the hub, each option with its own form.
+ */
+const analysisChoice: PendingQuestion = {
+  guid: 'answer-step',
+  fieldKeys: ['selectedNeed'],
+  required: ['selectedNeed'],
+  schema: {
+    type: 'object',
+    properties: {
+      selectedNeed: {
+        type: 'string',
+        oneOf: [
+          { const: 'need-back', title: 'Zurück zur Übersicht', inputSchema: { type: 'object', properties: { back: { type: 'boolean' } } } },
+          {
+            const: 'need-ask',
+            title: 'Frage stellen',
+            inputSchema: { type: 'object', properties: { message: { type: 'string', maxLength: 200 } } },
+          },
+        ],
+      },
+    },
+  },
+};
+
 describe('hubChoiceOf', () => {
   it('reads the options as the server offers them, disabled ones included', () => {
     expect(hubChoiceOf(hubQuestion())).toEqual({
@@ -54,6 +80,10 @@ describe('hubChoiceOf', () => {
     expect(hubChoiceOf(ask({ selectedRecording: { type: 'string', oneOf: [{ const: 'rec-1', title: 'Runde 1' }] } }))).toBeNull();
     expect(hubChoiceOf(ask({ selectedNeed: { type: 'string', oneOf: [{ const: '', title: 'nothing' }] } }))).toBeNull();
   });
+
+  it('is no hub choice when its options bring their own forms (a task asks)', () => {
+    expect(hubChoiceOf(analysisChoice)).toBeNull();
+  });
 });
 
 describe('backAnswerOf', () => {
@@ -62,6 +92,10 @@ describe('backAnswerOf', () => {
     expect(backAnswerOf(ask({ back: { type: 'string', oneOf: [{ const: 'x', disabled: true }, { const: 'hub', title: 'Zur Übersicht' }] } }))).toEqual({ back: 'hub' });
     expect(backAnswerOf(ask({ back: { type: 'string', enum: ['ok'] } }))).toEqual({ back: 'ok' });
     expect(backAnswerOf(ask({ back: { type: 'string' } }))).toEqual({ back: 'zurück' });
+  });
+
+  it('picks the option whose form is the `back` facet in a task’s own choice', () => {
+    expect(backAnswerOf(analysisChoice)).toEqual({ selectedNeed: 'need-back', needInput: { back: true } });
   });
 
   it('is nothing while no task asks for it', () => {
@@ -75,7 +109,29 @@ describe('viewHintOf', () => {
     expect(viewHintOf({ title: 'Aufnahme wählen' })).toBe('browse');
     expect(viewHintOf({ title: '▶️ Abspielen' })).toBe('play');
     expect(viewHintOf({ title: 'Kommentieren' })).toBe('comment');
+    expect(viewHintOf({ title: 'Aufnahme befragen' })).toBe('analysis');
+    expect(viewHintOf({ title: 'Die Person möchte Fragen zur gewählten Aufnahme stellen' })).toBe('analysis');
     expect(viewHintOf({ title: 'Etwas anderes' })).toBeNull();
+  });
+});
+
+describe('questionAskOf', () => {
+  it('asks the question as the task’s `message` form on entry', () => {
+    const asked = questionAskOf(ask({ message: { type: 'string', maxLength: 200 } }))!;
+    expect(asked.maxLength).toBe(200);
+    expect(asked.answer('Wer spricht am meisten?')).toEqual({ message: 'Wer spricht am meisten?' });
+  });
+
+  it('asks it through the option whose form takes a message, after an answer', () => {
+    const asked = questionAskOf(analysisChoice)!;
+    expect(asked.maxLength).toBe(200);
+    expect(asked.answer('Und Kampagne 3?')).toEqual({ selectedNeed: 'need-ask', needInput: { message: 'Und Kampagne 3?' } });
+  });
+
+  it('is nothing while no question is asked for', () => {
+    expect(questionAskOf(hubQuestion())).toBeNull();
+    expect(questionAskOf(ask({ back: { type: 'boolean' } }))).toBeNull();
+    expect(questionAskOf(null)).toBeNull();
   });
 });
 

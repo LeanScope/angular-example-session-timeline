@@ -70,7 +70,9 @@ import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-tim
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
 import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
-import { HubViewState } from './state/hub-view';
+import { HubViewState, type HubView } from './state/hub-view';
+import { AnalysisState } from './state/analysis';
+import { AnalysisPanel } from './analysis/analysis-panel';
 import { PlayerService } from './player/player.service';
 import { PlayerStrip } from './player/player-strip';
 import { SpeechQueue } from './player/speech-queue';
@@ -126,6 +128,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     RecordingTiles,
     BusyLine,
     CommentPopover,
+    AnalysisPanel,
   ],
   providers: [
     StudyStore,
@@ -133,6 +136,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     DiscussionUiState,
     SlotService,
     HubViewState,
+    AnalysisState,
     SpeechQueue,
     PlayerService,
     CommentService,
@@ -462,6 +466,16 @@ export class DiscussionPage implements OnInit {
       shell.status.set(null);
       this.widget.hide();
     });
+    // The session entering the analysis (resumed in it, or asked for it) shows its tab. Only on
+    // the way in: the user may look at the discussion while the task still runs.
+    let lastView: HubView | null = null;
+    effect(() => {
+      const view = this.hub.view();
+      if (view === 'analysis' && lastView !== 'analysis' && this.inHub()) {
+        untracked(() => this.view.set('analysis'));
+      }
+      lastView = view;
+    });
     // The session's chat (the director's questions, everything the app has no place for) shows
     // in the agent server's support widget.
     effect(() => {
@@ -687,10 +701,22 @@ export class DiscussionPage implements OnInit {
     input.click();
   }
 
-  /** Shows the discussion or its analysis; a player running stops on the way out. */
+  /**
+   * Shows the discussion or its analysis; a player running stops on the way out. In the hub the
+   * tab is the analysis task's control: the session enters it once a recording is picked (its
+   * need waits for one), and leaves it for the hub on the way back to the discussion.
+   */
   protected show(view: 'discussion' | 'analysis'): void {
     if (view !== 'discussion' && this.player.open()) this.closePlayer();
     this.view.set(view);
+    if (!this.inHub()) return;
+    if (view === 'analysis' && this.hub.pick()) this.hub.enter('analysis');
+    if (view === 'discussion' && this.hub.view() === 'analysis') this.hub.enter('hub');
+  }
+
+  /** From the analysis without a recording: to the discussion, where the hub offers the recordings. */
+  protected pickForAnalysis(): void {
+    this.show('discussion');
   }
 
   /** Opens the list of the repository's recordings, read anew; in the hub, heads for browse. */

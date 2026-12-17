@@ -1,4 +1,4 @@
-import type { AnswerPropertySchema, PendingQuestion } from '../../../leanscope/agent-server.types';
+import type { AnswerPropertySchema, AnswerSchema, PendingQuestion } from '../../../leanscope/agent-server.types';
 import type { HubView } from '../state/hub-view';
 
 /**
@@ -68,11 +68,16 @@ export function keptRecordingOf(
   return null;
 }
 
-/** The hub's choice when `question` is one, else `null`. Pure. */
+/**
+ * The hub's choice when `question` is one, else `null`. A choice whose options carry their own
+ * form (`inputSchema`) is a task's own question (the analysis asks "another question, or back?"),
+ * never the hub's: the hub's needs are bare epics. Pure.
+ */
 export function hubChoiceOf(question: PendingQuestion | null | undefined): HubChoice | null {
   const field = question?.schema?.properties?.[HUB_CHOICE_FIELD];
   const entries = field?.oneOf;
   if (!question || !Array.isArray(entries)) return null;
+  if (entries.some((o) => isSchema(o?.[OPTION_INPUT_SCHEMA]))) return null;
   const options = entries
     .filter((o) => typeof o?.const === 'string' && o.const.trim())
     .map(
@@ -88,11 +93,81 @@ export function hubChoiceOf(question: PendingQuestion | null | undefined): HubCh
   return { stepGuid: question.guid, prompt, options };
 }
 
-/** The answer that leaves a task for the hub, when `question` asks the `back` facet; else `null`. Pure. */
+/**
+ * The answer that leaves a task for the hub, else `null`. A task asks it either as its `back`
+ * facet, or as the option of a need choice whose form is that facet (the analysis offers it after
+ * every answer): `{ selectedNeed, needInput: { back } }`. Pure.
+ */
 export function backAnswerOf(question: PendingQuestion | null | undefined): Record<string, unknown> | null {
   const field = question?.schema?.properties?.[BACK_FIELD];
-  if (!field) return null;
-  return { [BACK_FIELD]: valueFor(field) };
+  if (field) return { [BACK_FIELD]: valueFor(field) };
+  const option = optionAsking(question, BACK_FIELD);
+  if (!option) return null;
+  return { [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [BACK_FIELD]: valueFor(option.field) } };
+}
+
+/** The analysis task's question field (🔎 Aufnahme befragen): free text, a 💬 Message facet. */
+export const QUESTION_FIELD = 'message';
+
+/**
+ * Where a need choice puts the picked option's form (agent server `NEED_INPUT_FIELD`): beside
+ * `selectedNeed`, never inside it.
+ */
+export const NEED_INPUT_FIELD = 'needInput';
+
+/** The non-standard key on a `oneOf` entry that carries the option's own form. */
+const OPTION_INPUT_SCHEMA = 'inputSchema';
+
+/** How the session takes a question about the recording right now. */
+export interface QuestionAsk {
+  /** The longest question the field takes, when its schema says. */
+  maxLength?: number;
+  /** The answer that asks `text`. */
+  answer(text: string): Record<string, unknown>;
+}
+
+/**
+ * When `question` takes a question about the recording: the analysis asks it as its `message`
+ * form on entry, and afterwards as the form of a need-choice option ("Frage stellen"),
+ * answered `{ selectedNeed, needInput: { message } }`. `null` when nothing asks for one. Pure.
+ */
+export function questionAskOf(question: PendingQuestion | null | undefined): QuestionAsk | null {
+  const properties = question?.schema?.properties;
+  const direct = properties?.[QUESTION_FIELD];
+  if (direct && !properties?.[HUB_CHOICE_FIELD]) {
+    return { ...maxLengthOf(direct), answer: (text) => ({ [QUESTION_FIELD]: text }) };
+  }
+  const option = optionAsking(question, QUESTION_FIELD);
+  if (!option) return null;
+  return {
+    ...maxLengthOf(option.field),
+    answer: (text) => ({ [HUB_CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [QUESTION_FIELD]: text } }),
+  };
+}
+
+/** The enabled need-choice option whose own form asks `key`, with that field. */
+function optionAsking(
+  question: PendingQuestion | null | undefined,
+  key: string,
+): { value: string; field: AnswerPropertySchema } | null {
+  const entries = question?.schema?.properties?.[HUB_CHOICE_FIELD]?.oneOf;
+  if (!Array.isArray(entries)) return null;
+  for (const entry of entries) {
+    const schema = entry?.[OPTION_INPUT_SCHEMA];
+    if (entry?.['disabled'] === true || typeof entry?.const !== 'string' || !isSchema(schema)) continue;
+    const field = schema.properties?.[key];
+    if (field) return { value: entry.const, field };
+  }
+  return null;
+}
+
+function isSchema(value: unknown): value is AnswerSchema {
+  return !!value && typeof value === 'object';
+}
+
+function maxLengthOf(field: AnswerPropertySchema): { maxLength?: number } {
+  const max = Number(field['maxLength']);
+  return Number.isFinite(max) && max > 0 ? { maxLength: max } : {};
 }
 
 /** A valid value for a `back` field, whatever type the author gave it. */
@@ -114,6 +189,8 @@ function valueFor(field: AnswerPropertySchema): unknown {
  */
 export function viewHintOf(option: Pick<HubOption, 'title'>): Exclude<HubView, 'hub'> | null {
   const title = option.title.normalize('NFC').toLowerCase();
+  // Before browse: the analysis need speaks of the "gewählte" (chosen) recording too.
+  if (/befrag|frage|analys/.test(title)) return 'analysis';
   if (/abspiel|anhör|play|listen/.test(title)) return 'play';
   if (/kommentier|comment/.test(title)) return 'comment';
   if (/wähl|auswahl|aussuch|durchsuch|browse|pick|choose/.test(title)) return 'browse';

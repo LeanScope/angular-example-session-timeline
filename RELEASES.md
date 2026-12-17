@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.19.0 — 2026-12-17
+
+**The Analyse tab asks questions about the recording picked** and shows qualitative answers.
+
+- **A fourth hub task.** The tab is the control of the hub's new task "🔎 Aufnahme befragen"
+  (choreo `ask-recording` in repository 2449): with a recording picked, the session enters it in
+  the background; back on "Diskussion" it returns to the hub. Without a recording the tab says to
+  pick one first.
+- **Qualitative answers.** The choreo answers from the recording itself, through the
+  repository's own LeanScope MCP server: themes, agreement and disagreement, verbatim quotes with
+  the speaker's name. No numbers, no charts. Answers render as Markdown.
+- **The task's loop.** After each answer the session asks "Frage stellen" or "Zurück zur
+  Übersicht", each option with its own form; the app answers it as
+  `{ selectedNeed, needInput }` (`questionAskOf`, `backAnswerOf` in `model/hub-choice.ts`).
+- The questions and answers are kept in the page (`AnalysisState`) and cleared when another
+  recording is picked; a reload starts with an empty list.
+
 ## 0.18.0 — 2026-12-17
 
 **Comments get their own row** on the timeline, instead of a 🗨 button on each phrase.

@@ -131,11 +131,15 @@
 }
 
 @if (view() === 'analysis') {
-  <!-- The analysis of the discussion: to come. -->
-  <section class="hub-panel start-panel" aria-label="Analyse">
-    <ds-icon name="chart" />
-    <p>Die Analyse folgt in Kürze.</p>
-  </section>
+  <!-- Questions about the recording, answered by the hub session's 🔎 Aufnahme befragen task. -->
+  @if (inHub()) {
+    <app-analysis-panel aria-label="Analyse" (pickRecording)="pickForAnalysis()" />
+  } @else {
+    <section class="hub-panel start-panel" aria-label="Analyse">
+      <ds-icon name="chart" />
+      <p>Die Analyse gibt es in der App: öffne sie über LeanScope oder die App-Liste.</p>
+    </section>
+  }
 }
 
 <!-- Kept while the analysis shows, so the timeline is where it was on the way back. -->

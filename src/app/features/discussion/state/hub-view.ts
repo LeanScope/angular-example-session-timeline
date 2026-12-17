@@ -8,6 +8,7 @@ import {
   backAnswerOf,
   hubChoiceOf,
   keptRecordingOf,
+  questionAskOf,
   recordingAskedBy,
   viewHintOf,
   type HubOption,
@@ -18,9 +19,10 @@ import {
  * - `browse`: pick a released recording (🎧 hub → 📂 Aufnahme wählen),
  * - `play`: listen to it (▶️ Aufnahme abspielen),
  * - `comment`: comment its phrases (🗒️ Aufnahme kommentieren),
+ * - `analysis`: ask questions about it (🔎 Aufnahme befragen, the "Analyse" tab),
  * - `hub`: the hub itself asks what to do next.
  */
-export type HubView = 'browse' | 'play' | 'comment' | 'hub';
+export type HubView = 'browse' | 'play' | 'comment' | 'analysis' | 'hub';
 
 /**
  * The hub's tasks by the `customId` of their choreo: the refs the agent server itself writes on
@@ -30,6 +32,7 @@ export const HUB_TASKS: Readonly<Record<string, Exclude<HubView, 'hub'>>> = {
   'pick-recording': 'browse',
   'play-recording': 'play',
   'comment-recording': 'comment',
+  'ask-recording': 'analysis',
 };
 
 /** How long an optimistic switch waits for its `choreo` frame (a switch takes 4–6 s). */
@@ -121,8 +124,12 @@ export class HubViewState {
   );
   /** Something is on its way: an answer, a switch, or a pick waiting for browse to ask. */
   readonly busy = computed(() => !!this._submitting() || this.switching() || !!this.queued());
-  /** The pending question is one this app answers itself (hub choice, recording, back). */
-  readonly answersHere = computed(() => !!this.choice() || this.recordingAsked() !== undefined || this.canGoBack());
+  /** The analysis takes a question about the recording now; `null` while it does not. */
+  readonly ask = computed(() => questionAskOf(this.session.pendingQuestion()));
+  /** The pending question is one this app answers itself (hub choice, recording, back, a question). */
+  readonly answersHere = computed(
+    () => !!this.choice() || this.recordingAsked() !== undefined || this.canGoBack() || !!this.ask(),
+  );
   private readonly _submitting = signal<string | null>(null);
   /** The option (`selectedNeed`), or `back`, being submitted. */
   readonly submitting = this._submitting.asReadonly();
@@ -260,6 +267,14 @@ export class HubViewState {
     const answer = backAnswerOf(this.session.pendingQuestion());
     if (!answer || this._submitting()) return false;
     return this.answer('back', answer, 'hub');
+  }
+
+  /** Asks the analysis `text` about the recording; false when it takes no question now. */
+  async askQuestion(text: string): Promise<boolean> {
+    const ask = this.ask();
+    const question = text.trim();
+    if (!ask || !question || this._submitting()) return false;
+    return this.answer('question', ask.answer(question), null);
   }
 
   /** Answers the browse task with the recording `guid`; false when it asks for none. */
