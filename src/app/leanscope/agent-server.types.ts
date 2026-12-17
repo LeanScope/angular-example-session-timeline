@@ -296,6 +296,8 @@ export interface StepComment {
   guid: string;
   /** The commented step. */
   stepGuid: string;
+  /** A short title (the comment resource's `line`), if it has one. */
+  title?: string;
   /** 1–4000 characters. */
   text: string;
   /** Workflow state: `pending` when written, `done` once handled. */

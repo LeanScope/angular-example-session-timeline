@@ -21,6 +21,8 @@ const PATHS: Record<string, string> = {
   play: 'M8 5.5v13l10.5-6.5z',
   pause: 'M8 5.5v13M16 5.5v13',
   'skip-back': 'M6 6v12M18 6.5v11L9.5 12z',
+  // An arrow (Play's triangle, like "skip-back" mirrored) pointing into a speech bubble.
+  'comment-next': 'M3 7v10l7-5zM13 6h8v8h-4l-4 3z',
   grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   filter: 'M4 5h16l-6 7v6l-4 2v-8z',
   table: 'M4 5h16v14H4zM4 10h16M10 5v14',

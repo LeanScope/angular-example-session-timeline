@@ -77,6 +77,7 @@ import { SpeechQueue } from './player/speech-queue';
 import { RecordingTiles } from './ui/recording-tiles';
 import { BusyLine } from './ui/busy-line';
 import { CommentPopover } from './ui/comment-popover';
+import { clockLabel } from './timeline/time-format';
 import { CommentService } from './state/comment.service';
 
 /**
@@ -301,16 +302,16 @@ export class DiscussionPage implements OnInit {
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
-  /** The comments on the phrases of the recording shown (read per phrase, kept per recording). */
+  /** The comments on the phrases of the recording shown (read in one call, kept per recording). */
   protected readonly comments = inject(CommentService);
   /**
    * The phrases can be commented: in the hub, on a repository recording (its steps are a session
    * record's). Demos, imported files and an own discussion have no comment buttons.
    */
   protected readonly commentable = computed(() => this.inHub() && !!this.shownRecording());
-  /** The comment counts for the timeline's buttons; null: no buttons. */
-  protected readonly commentCounts = computed(() => (this.commentable() ? this.comments.counts() : null));
-  /** The phrase whose comments are open, and where its button is. */
+  /** The comments for the timeline's comments row; null: no row. */
+  protected readonly timelineComments = computed(() => (this.commentable() ? this.comments.byStep() : null));
+  /** The phrase whose comments are open, and where its pill (or the click in the row) is. */
   protected readonly commentAt = signal<{
     guid: string;
     speaker: string;
@@ -638,14 +639,19 @@ export class DiscussionPage implements OnInit {
   }
 
   /**
-   * A clip's comment button: opens its comments and reads them. In the hub, commenting is the
+   * A comment pill, or a click into the comments row: opens the phrase's comments (read with the
+   * recording; read on their own only if that failed). In the hub, commenting is the
    * comment task: the session follows in the background (the routes work in any task).
    */
   protected openComments(event: { guid: string; anchor: { top: number; bottom: number; left: number } }): void {
-    if (this.commentAt()?.guid === event.guid) return this.commentAt.set(null);
     const clip = this.transcript().clips.find((c) => c.guid === event.guid);
     if (!clip) return;
-    this.commentAt.set({ guid: clip.guid, speaker: clip.speakerName, phrase: clip.text, anchor: event.anchor });
+    this.commentAt.set({
+      guid: clip.guid,
+      speaker: `${clip.speakerName} · ${clockLabel(clip.start)}`,
+      phrase: clip.text,
+      anchor: event.anchor,
+    });
     void this.comments.load(clip.guid);
     if (this.inHub() && !this.player.open()) this.hub.enter('comment');
   }

@@ -19,6 +19,19 @@
   >
     <ds-icon name="play" />
   </button>
+  @if (comments()) {
+    <!-- "Zum nächsten Kommentar": just right of Play, from the cursor (the time selected) on. -->
+    <button
+      type="button"
+      class="next-comment-button"
+      [title]="nextCommentLabel()"
+      [attr.aria-label]="nextCommentLabel()"
+      [disabled]="!nextComment()"
+      (click)="toNextComment()"
+    >
+      <ds-icon name="comment-next" />
+    </button>
+  }
 
   <div class="detail">
     <ds-icon name="text-line" />
@@ -127,6 +140,21 @@
       >
         <ds-icon name="close" />
       </button>
+    </div>
+  }
+  <!-- In the comments row: a short line at the start of the phrase a click would comment. -->
+  @if (commentGhost(); as c) {
+    <div
+      class="comment-ghost"
+      [class.empty]="c.empty"
+      [style.left.px]="c.x"
+      [style.top.px]="c.top"
+      [style.height.px]="c.height"
+      aria-hidden="true"
+    >
+      @if (commentHint()) {
+        <span class="comment-hint" role="tooltip">{{ c.hint }}</span>
+      }
     </div>
   }
   @if (ghost(); as g) {

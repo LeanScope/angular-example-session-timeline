@@ -25,6 +25,7 @@ import { DsButton, DsIcon, iconSvg, inkOn } from '../../../design-system';
 import type { PlacedBlock } from '../model/arrangement';
 import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
+import type { StepComment } from '../../../leanscope/agent-server.types';
 import type { Clip, Study, Stimulus, Transcript } from '../model/study.model';
 import { clipAt, clipLabel, MODERATOR_ROLE, MODERATOR_TRACK, trackOf } from '../model/transcript-mapper';
 import type { DropZone } from '../model/drop-zones';
@@ -36,6 +37,8 @@ import { clockLabel } from './time-format';
 const GUIDE = 'guide';
 const QUESTIONS = 'questions';
 const STIMULI = 'stimuli';
+/** The comments row: a pill per commented phrase, a click on it comments the phrase there. */
+const COMMENTS = 'comments';
 const MODERATOR = MODERATOR_TRACK;
 /** The head of the participants: picks personas for the cast, holds the screener hint. */
 const PARTICIPANTS_HEAD = 'participants-head';
@@ -77,6 +80,8 @@ const EDGE_SPEED = 0.012;
 const NARROW_PX = 56 * 16;
 /** Within this distance (px) the cursor snaps to a marker, and a new marker to the cursor. */
 const SNAP_PX = 8;
+/** A comment's text in a pill's tooltip is cut after this many characters. */
+const COMMENT_PREVIEW_CHARS = 140;
 /** Resting this long (ms) on the time axis explains what a click there does. */
 const HINT_DELAY_MS = 800;
 
@@ -160,12 +165,14 @@ export class MultitrackTimeline {
   /** "Übernehmen": the picks answer the asked cast slot. */
   readonly castSubmit = output<CastRole>();
   /**
-   * The phrases can be commented: a comment button on each clip, with the number of comments of
-   * the phrases read so far (by clip guid). Null: no comment buttons.
+   * The phrases can be commented: the comments by clip guid (phrases without comments left out).
+   * Shows the comments row and "Zum nächsten Kommentar". Null: neither.
    */
-  readonly commentCounts = input<Record<string, number> | null>(null);
-  /** A clip's comment button: its guid and where the button is (viewport px). */
+  readonly comments = input<Record<string, StepComment[]> | null>(null);
+  /** A comment pill, or a click into the comments row: the phrase's guid and where (viewport px). */
   readonly commentOpen = output<{ guid: string; anchor: { top: number; bottom: number; left: number } }>();
+  /** "Zum nächsten Kommentar": the cursor to that time (the page seeks, also while playing). */
+  readonly seek = output<number>();
 
   protected readonly ui = inject(DiscussionUiState);
   protected readonly levels = DETAIL_LEVELS;
@@ -188,6 +195,52 @@ export class MultitrackTimeline {
   /** The mouse rests on the time axis: the ghost explains what a click does. */
   protected readonly ghostHint = signal(false);
   private hintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The phrase under the mouse in the comments row, its start the line snaps to. */
+  private readonly commentGhostClip = signal<Clip | null>(null);
+  /** The mouse is in the comments row, but over no phrase. */
+  private readonly commentGhostNone = signal<number | null>(null);
+  /** The mouse rests in the comments row: the hint says what a click does. */
+  protected readonly commentHint = signal(false);
+  private commentTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the comments row is (px within the canvas), measured with the frame. */
+  private readonly commentRow = signal<{ top: number; height: number } | null>(null);
+  /** The short line in the comments row at the start of the phrase a click would comment. */
+  protected readonly commentGhost = computed(() => {
+    const frame = this.frame();
+    const row = this.commentRow();
+    const clip = this.commentGhostClip();
+    const none = this.commentGhostNone();
+    if (!frame || !row || (!clip && none === null)) return null;
+    const time = clip ? clip.start : none!;
+    const x = xIn(frame, time);
+    if (x < frame.left || x > frame.left + frame.width) return null;
+    const count = clip ? (this.comments()?.[clip.guid]?.length ?? 0) : 0;
+    const hint = !clip
+      ? 'Hier gibt es keine Phrase zum Kommentieren'
+      : `Klicken: ${count ? 'weiteren Kommentar zur Phrase' : 'Phrase'} von ${clip.speakerName} (${clockLabel(clip.start)}) kommentieren`;
+    return { x, top: row.top, height: row.height, hint, empty: !clip };
+  });
+  /** The comments row is there (its pills change without rebuilding the track heads). */
+  private readonly hasComments = computed(() => this.comments() !== null);
+  /** The commented phrases by start, for "Zum nächsten Kommentar". */
+  private readonly commentTimes = computed(() => {
+    const comments = this.comments();
+    if (!comments) return [];
+    return this.transcript()
+      .clips.filter((c) => comments[c.guid]?.length)
+      .map((c) => c.start)
+      .sort((a, b) => a - b);
+  });
+  /** The next commented phrase after the cursor (the time selected), if any. */
+  protected readonly nextComment = computed(() => {
+    const cursor = this.ui.cursorTime();
+    const time = this.commentTimes().find((t) => t > cursor + 0.01);
+    return time === undefined ? null : { time, clock: clockLabel(time) };
+  });
+  protected readonly nextCommentLabel = computed(() => {
+    const next = this.nextComment();
+    return next ? `Zum nächsten Kommentar (${next.clock})` : 'Keine weiteren Kommentare';
+  });
   /**
    * The markers with their position (px within the canvas). One out of view sticks to that edge
    * of the time axis (`pinned`), so it is plain that the cursor does not rest at the start.
@@ -260,6 +313,7 @@ export class MultitrackTimeline {
       resize.disconnect();
       cancelAnimationFrame(this.edgeFrame);
       clearTimeout(this.hintTimer);
+      clearTimeout(this.commentTimer);
       this.timeline?.destroy();
     });
 
@@ -328,14 +382,8 @@ export class MultitrackTimeline {
     // into view (with some air to the edges), keeping the zoom.
     effect(() => {
       const time = this.ui.hoverTime();
-      const timeline = this.timeline;
-      if (time === null || !timeline || this.canvas().nativeElement.matches(':hover')) return;
-      const { start, end } = timeline.getWindow();
-      const margin = (end.valueOf() - start.valueOf()) * 0.1;
-      const at = ms(time).valueOf();
-      if (at < start.valueOf() + margin || at > end.valueOf() - margin) {
-        timeline.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
-      }
+      if (time === null || !this.timeline || this.canvas().nativeElement.matches(':hover')) return;
+      untracked(() => this.scrollIntoView(time));
     });
   }
 
@@ -355,6 +403,26 @@ export class MultitrackTimeline {
       timeline.setWindow(ms(-0.02 * this.length()), new Date(range - 0.02 * this.length() * 1000), {
         animation: { duration: 300, easingFunction: 'easeInOutQuad' },
       });
+    }
+  }
+
+  /** "Zum nächsten Kommentar": the cursor to the next commented phrase, scrolled into view. */
+  protected toNextComment(): void {
+    const next = this.nextComment();
+    if (!next) return;
+    this.seek.emit(next.time);
+    this.scrollIntoView(next.time);
+  }
+
+  /** Scrolls `time` into view (with some air to the edges) if it is not, keeping the zoom. */
+  private scrollIntoView(time: number): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    const margin = (end.valueOf() - start.valueOf()) * 0.1;
+    const at = ms(time).valueOf();
+    if (at < start.valueOf() + margin || at > end.valueOf() - margin) {
+      timeline.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
     }
   }
 
@@ -480,7 +548,7 @@ export class MultitrackTimeline {
   private zoneAt(event: Event): DropZone {
     const group = this.timeline?.getEventProperties(event).group as string | null | undefined;
     if (group === STIMULI) return 'stimulus';
-    if (!group || group === GUIDE || group === QUESTIONS) {
+    if (!group || group === GUIDE || group === QUESTIONS || group === COMMENTS) {
       return group || this.isAboveTracks(event) ? 'interview-guide' : 'screener';
     }
     return 'screener';
@@ -546,11 +614,16 @@ export class MultitrackTimeline {
     timeline.on('timechange', (props: { id: string; time: Date }) => {
       if (props.id === 'cursor') this.ui.cursorTime.set(Math.max(0, seconds(props.time)));
     });
-    timeline.on('mouseMove', (props: { time?: Date; what?: string | null }) => {
+    timeline.on('mouseMove', (props: { time?: Date; what?: string | null; group?: string | null }) => {
       // Over the track heads the line stays on the cursor, so a click there shows where it jumped.
       const overTracks = props.time && props.what && props.what !== 'group-label';
       const time = overTracks ? Math.max(0, seconds(props.time!)) : null;
-      this.ui.hoverTime.set(time === null ? null : this.snapToMarker(time));
+      // In the comments row the line snaps to the start of the phrase a click would comment.
+      const commenting = time !== null && props.group === COMMENTS && props.what !== 'item';
+      const clip = commenting ? (clipAt(this.transcript().clips, time) ?? null) : null;
+      if (commenting) this.showCommentGhost(clip, time);
+      else this.hideCommentGhost();
+      this.ui.hoverTime.set(time === null ? null : clip ? clip.start : this.snapToMarker(time));
       if (props.what === 'axis' && time !== null) this.showGhost(this.snapToCursor(time));
       else this.hideGhost();
     });
@@ -558,7 +631,9 @@ export class MultitrackTimeline {
       if ((props.event?.target as Element | null)?.closest?.('[data-cast-action]')) return;
       if (props.what === 'group-label' && props.group) this.selectTrack(String(props.group));
       else if (!props.time || this.panning()) return;
-      else if (props.what === 'axis') {
+      else if (props.group === COMMENTS) {
+        if (!props.item) this.commentAtPointer(seconds(props.time));
+      } else if (props.what === 'axis') {
         // The time axis sets markers: one by a click, another one with Shift.
         const time = this.snapToCursor(Math.max(0, seconds(props.time)));
         if ((props.event as MouseEvent | undefined)?.shiftKey) this.ui.addMarker(time);
@@ -591,6 +666,7 @@ export class MultitrackTimeline {
       this.stopEdgeScroll();
       this.ui.hoverTime.set(null);
       this.hideGhost();
+      this.hideCommentGhost();
       if (!this.playing()) this.ui.restAtFirstMarker();
     });
     canvas.addEventListener('mousemove', (event) => this.edgeScroll(event));
@@ -655,6 +731,9 @@ export class MultitrackTimeline {
     const { start, end } = timeline.getWindow();
     const rect = center.getBoundingClientRect();
     const canvas = this.canvas().nativeElement.getBoundingClientRect();
+    const row = this.canvas().nativeElement.querySelector('.vis-foreground .vis-group.track-comments');
+    const rowRect = row?.getBoundingClientRect();
+    this.commentRow.set(rowRect ? { top: rowRect.top - canvas.top, height: rowRect.height } : null);
     this.frame.set({
       start: start.valueOf() / 1000,
       end: end.valueOf() / 1000,
@@ -705,12 +784,46 @@ export class MultitrackTimeline {
     this.ghostHint.set(false);
   }
 
+  private showCommentGhost(clip: Clip | null, time: number): void {
+    const before = this.commentGhostClip();
+    const moved = clip ? before?.guid !== clip.guid : before !== null || this.commentGhostNone() === null;
+    this.commentGhostClip.set(clip);
+    this.commentGhostNone.set(clip ? null : time);
+    if (!moved) return;
+    // A new phrase under the mouse: the hint waits for the mouse to rest again.
+    this.commentHint.set(false);
+    clearTimeout(this.commentTimer);
+    this.commentTimer = setTimeout(() => this.commentHint.set(!!this.commentGhost()), HINT_DELAY_MS);
+  }
+
+  private hideCommentGhost(): void {
+    clearTimeout(this.commentTimer);
+    this.commentGhostClip.set(null);
+    this.commentGhostNone.set(null);
+    this.commentHint.set(false);
+  }
+
+  /** A click into the comments row: the phrase there is commented, under the snapped line. */
+  private commentAtPointer(time: number): void {
+    const clip = clipAt(this.transcript().clips, Math.max(0, time));
+    const ghost = this.commentGhost();
+    if (!clip || !ghost) return;
+    const canvas = this.canvas().nativeElement.getBoundingClientRect();
+    this.ui.cursorTime.set(clip.start);
+    this.commentHint.set(false);
+    clearTimeout(this.commentTimer);
+    this.commentOpen.emit({
+      guid: clip.guid,
+      anchor: { top: canvas.top + ghost.top, bottom: canvas.top + ghost.top + ghost.height, left: canvas.left + ghost.x },
+    });
+  }
+
   private centerPanel(): HTMLElement | null {
     return this.canvas().nativeElement.querySelector('.vis-panel.vis-center');
   }
 
   private selectTrack(group: string): void {
-    if (group !== GUIDE && group !== QUESTIONS && group !== STIMULI && group !== PARTICIPANTS_HEAD) {
+    if (group !== GUIDE && group !== QUESTIONS && group !== STIMULI && group !== COMMENTS && group !== PARTICIPANTS_HEAD) {
       this.ui.togglePersona(group, this.transcript().clips);
     }
   }
@@ -750,6 +863,7 @@ export class MultitrackTimeline {
       participantsHead.append(submit);
     }
     const groups: TimelineGroup[] = [
+      ...(this.hasComments() ? [{ id: COMMENTS, order: -1, content: commentsLabel(), className: 'track-comments' }] : []),
       { id: GUIDE, order: 0, content: label('Leitfaden', 'book'), className: 'track-guide' },
       { id: QUESTIONS, order: 1, content: label('Fragen', 'list'), className: 'track-questions' },
       { id: STIMULI, order: 2, content: label('Stimuli', 'layers'), className: 'track-stimuli' },
@@ -871,8 +985,25 @@ export class MultitrackTimeline {
       items.push(hint(PARTICIPANTS_HEAD, length, 'Screener (.xlsx, .docx) hier ablegen'));
     }
 
+    const comments = this.comments();
+    if (comments) {
+      for (const clip of transcript.clips) {
+        const list = comments[clip.guid];
+        if (!list?.length) continue;
+        items.push({
+          id: `comment:${clip.guid}`,
+          group: COMMENTS,
+          type: 'box',
+          start: ms(clip.start),
+          content: commentPill(clip.guid, list.length),
+          title: commentTooltip(clip, list),
+          className: 'comment-mark',
+          selectable: false,
+        });
+      }
+    }
+
     const active = untracked(this.activeClip);
-    const counts = this.commentCounts();
     const spans = clipSpans(transcript.clips, length);
     for (const clip of transcript.clips) {
       // The item runs to the speaker's next turn so the text can use the room; only the spoken
@@ -886,7 +1017,7 @@ export class MultitrackTimeline {
         start: ms(clip.start),
         end: ms(spanEnd),
         style: `--solid: ${solid.toFixed(2)}%`,
-        content: clipContent(clipLabel(clip), clip.text, counts ? { guid: clip.guid, count: counts[clip.guid] } : null),
+        content: clipContent(clipLabel(clip), clip.text),
         title: `${clip.speakerName}: ${clip.text}`,
         className: this.clipClass(clip, active, selected, openQuestion),
       });
@@ -911,7 +1042,7 @@ export class MultitrackTimeline {
 }
 
 /** The tracks that stay at the top while the speaker tracks scroll (see `--pin`). */
-const PINNED = [GUIDE, QUESTIONS, STIMULI];
+const PINNED = [COMMENTS, GUIDE, QUESTIONS, STIMULI];
 
 /** vis-timeline internals: a track decides by its scroll position whether to draw its items. */
 interface VisGroup {
@@ -1037,30 +1168,47 @@ function speakerHead(
  * shows. The item runs on to the speaker's next turn, but only the spoken part (the bubble) takes
  * the pointer: the overflowing text lets it through.
  */
-function clipContent(title: string, value: string, comment: { guid: string; count?: number } | null): HTMLElement {
+function clipContent(title: string, value: string): HTMLElement {
   const el = document.createElement('span');
   el.className = 'clip-content';
   el.append(text('span', '', 'clip-hit'), clipTitle(title), text('span', value, 'clip-text'));
-  if (comment) el.append(commentButton(comment.guid, comment.count));
+  return el;
+}
+
+/** The comments row's head; its tooltip says what a click into the row does. */
+function commentsLabel(): HTMLElement {
+  const el = label('Kommentare', 'message');
+  el.title = 'Kommentare · In die Zeile klicken, um die Phrase dort zu kommentieren';
   return el;
 }
 
 /**
- * A clip's comment button, at the end of its bubble, with the number of comments once they were
- * read (handled by `castAction`, like the track heads' buttons).
+ * A commented phrase in the comments row: a white pill with the number of its comments, at the
+ * phrase's start (handled by `castAction`, like the track heads' buttons).
  */
-function commentButton(guid: string, count: number | undefined): HTMLElement {
+function commentPill(guid: string, count: number): HTMLElement {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = count ? 'clip-comment has-comments' : 'clip-comment';
+  button.className = 'comment-pill';
   button.dataset['clipComment'] = guid;
-  const label = count ? `Kommentare (${count})` : 'Kommentieren';
-  button.title = label;
-  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-label', `Kommentare (${count})`);
   button.setAttribute('aria-haspopup', 'dialog');
-  button.append(iconSvg('message'));
-  if (count) button.append(text('span', String(count), 'clip-comment-count'));
+  button.append(iconSvg('message'), text('span', String(count), 'comment-count'));
   return button;
+}
+
+/** A pill's tooltip: whose phrase, when, and what its comments say (escaped: vis sets it as HTML). */
+function commentTooltip(clip: Clip, comments: readonly StepComment[]): string {
+  const lines = comments.map((c) => {
+    const value = c.text.trim();
+    const short = value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
+    return `• ${escapeHtml(short)}`;
+  });
+  return `<strong>${escapeHtml(clip.speakerName)} · ${clockLabel(clip.start)}</strong><br>${lines.join('<br>')}`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
 /** A title's leading emoji (with variation selectors and joined sequences such as 👩‍💻). */

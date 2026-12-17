@@ -63,6 +63,7 @@ export type SessionState =
  *   cancelSpeech() → DELETE …/speak: supersedes everything speak() asked for
  *   listComments() / addComment() / deleteComment() → …/steps/<step>/comments: comments on a
  *              step of a recorded session, on the session token alone
+ *   listRecordingComments() → …/recordings/<scenario>/comments: every step's comments in one read
  *
  * Repository reads go through a session as well: see RepositoryResourcesService.
  *
@@ -318,13 +319,25 @@ export class LeanScopeSessionService {
    * The step may belong to any recording the session can see; the session token authorizes.
    */
   async listComments(stepGuid: string): Promise<CommentResult<StepComment[]>> {
-    const result = await this.commentCall<{ comments?: StepComment[] }>(stepGuid, '', { method: 'GET' });
+    const result = await this.commentCall<{ comments?: StepComment[] }>(stepPath(stepGuid), { method: 'GET' });
+    return result.ok ? { ok: true, value: result.value?.comments ?? [] } : result;
+  }
+
+  /**
+   * The comments on every step of one recording, oldest first, each naming its `stepGuid`
+   * (`GET …/recordings/<scenario>/comments`): one read instead of one per step.
+   */
+  async listRecordingComments(scenarioGuid: string): Promise<CommentResult<StepComment[]>> {
+    const result = await this.commentCall<{ comments?: StepComment[] }>(
+      `/recordings/${encodeURIComponent(scenarioGuid)}/comments`,
+      { method: 'GET' },
+    );
     return result.ok ? { ok: true, value: result.value?.comments ?? [] } : result;
   }
 
   /** Comments a step of a recorded session (`POST …/steps/<step>/comments`, 1–4000 characters). */
   async addComment(stepGuid: string, text: string): Promise<CommentResult<StepComment>> {
-    const result = await this.commentCall<StepComment>(stepGuid, '', {
+    const result = await this.commentCall<StepComment>(stepPath(stepGuid), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -335,7 +348,7 @@ export class LeanScopeSessionService {
 
   /** Removes a comment from a step (`DELETE …/steps/<step>/comments/<comment>`). */
   async deleteComment(stepGuid: string, commentGuid: string): Promise<CommentResult<void>> {
-    const result = await this.commentCall<unknown>(stepGuid, `/${encodeURIComponent(commentGuid)}`, { method: 'DELETE' });
+    const result = await this.commentCall<unknown>(`${stepPath(stepGuid)}/${encodeURIComponent(commentGuid)}`, { method: 'DELETE' });
     return result.ok ? { ok: true, value: undefined } : result;
   }
 
@@ -343,12 +356,12 @@ export class LeanScopeSessionService {
    * A comment route of the session. Its failures are the caller's to show: they never touch
    * `error`, which is the session's own state.
    */
-  private async commentCall<T>(stepGuid: string, rest: string, init: RequestInit): Promise<CommentResult<T | null>> {
+  private async commentCall<T>(path: string, init: RequestInit): Promise<CommentResult<T | null>> {
     const session = this._session();
     if (!session) return { ok: false, status: 0, message: 'No session runs.' };
     let res: Response;
     try {
-      res = await this.fetch(`${session.controllerUrl}/steps/${encodeURIComponent(stepGuid)}/comments${rest}`, init);
+      res = await this.fetch(`${session.controllerUrl}${path}`, init);
     } catch (err) {
       return { ok: false, status: 0, message: `Could not reach the session: ${messageOf(err)}` };
     }
@@ -671,4 +684,9 @@ async function errorText(res: Response): Promise<string> {
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** The comments route of one step, below the controller URL. */
+function stepPath(stepGuid: string): string {
+  return `/steps/${encodeURIComponent(stepGuid)}/comments`;
 }

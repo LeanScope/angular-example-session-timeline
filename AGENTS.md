@@ -122,6 +122,7 @@ for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
 | `GET {controllerUrl}/theme` | The theme the session is bound to (then `theme` frames on `/events`) |
 | `POST` / `DELETE {controllerUrl}/speak` | Speaks a step of a recording in its persona's voice |
 | `GET` / `POST {controllerUrl}/steps/{step}/comments`, `DELETE …/comments/{comment}` | Comments on a step of a recording |
+| `GET {controllerUrl}/recordings/{scenario}/comments` | The comments on every step of a recording, in one read |
 
 Only `POST /api/v1/sessions` and the `/api/v1/apps` routes need the login. The session routes are authorized by the
 `sessionToken` in the URL.

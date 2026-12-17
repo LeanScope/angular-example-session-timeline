@@ -94,6 +94,14 @@ function fakeServer() {
       return json({ guid: 'c2', stepGuid: 'step-1', text, status: 'pending' }, 201);
     }
     if (method === 'DELETE' && url === `${comments}/c1`) return new Response(null, { status: 204 });
+    if (method === 'GET' && url === `${CONTROLLER}/recordings/rec-1/comments`) {
+      return json({
+        comments: [
+          { guid: 'c1', stepGuid: 'step-1', text: 'plausibel' },
+          { guid: 'c3', stepGuid: 'step-2', text: 'zu lang' },
+        ],
+      });
+    }
     if (url.startsWith(`${CONTROLLER}/steps/hub-step/comments`)) {
       return json({ error: { code: 'no-write-credential', message: 'no credential' } }, 403);
     }
@@ -436,6 +444,21 @@ describe('LeanScopeSessionService', () => {
     expect(JSON.parse(String(post.init?.body))).toEqual({ text: 'so reden Handwerker' });
     expect(new Headers(post.init?.headers).get('Authorization')).toBeNull();
     expect(await service.deleteComment('step-1', 'c1')).toEqual({ ok: true, value: undefined });
+    service.stop();
+  });
+
+  it('reads the comments of a whole recording in one call', async () => {
+    const { server, service } = setup();
+    await service.start();
+    const result = await service.listRecordingComments('rec-1');
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        { guid: 'c1', stepGuid: 'step-1', text: 'plausibel' },
+        { guid: 'c3', stepGuid: 'step-2', text: 'zu lang' },
+      ],
+    });
+    expect(server.calls.filter((c) => c.url.includes('/comments'))).toHaveLength(1);
     service.stop();
   });
 

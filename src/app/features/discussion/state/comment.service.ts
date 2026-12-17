@@ -21,14 +21,21 @@ export interface StepThread {
 
 const EMPTY: StepThread = { comments: null, loading: false, saving: false, error: null };
 
+/** How far the whole recording's comments are read. */
+export interface RecordingRead {
+  loading: boolean;
+  /** The read answered: steps without a thread have no comments. */
+  loaded: boolean;
+  error: string | null;
+}
+
+const UNREAD: RecordingRead = { loading: false, loaded: false, error: null };
+
 /**
  * The comments on the phrases of the recording shown, through the session's comment routes
- * (`LeanScopeSessionService.listComments` & co.). A phrase's comments are read when its popover
- * opens (`load`) and kept per recording, so going back to a recording shows what was read.
- *
- * The published `recording-relationships` query returns the comment edges too, but without their
- * `_guid` (a comment's identity, needed to remove it) and recognisable only by the Comment type's
- * guid, which this app does not pin. So: one read per phrase, on demand.
+ * (`LeanScopeSessionService.listRecordingComments` & co.). Showing a recording reads all its
+ * comments in one call (`…/recordings/<scenario>/comments`); they are kept per recording, so going
+ * back to a recording shows what was read. A single phrase can still be read again (`load`).
  *
  * Provided by the page that shows the recording.
  */
@@ -39,9 +46,13 @@ export class CommentService {
 
   /** The threads by recording, then by step. */
   private readonly all = signal<Record<string, Record<string, StepThread>>>({});
+  /** The bulk reads, by recording. */
+  private readonly reads = signal<Record<string, RecordingRead>>({});
   private readonly _recording = signal<string | null>(null);
   /** The recording whose phrases are commented. */
   readonly recording = this._recording.asReadonly();
+  /** How far the comments of the recording shown are read. */
+  readonly read = computed(() => this.reads()[this._recording() ?? ''] ?? UNREAD);
   /** The threads of the recording shown, by step guid. */
   readonly threads = computed(() => this.all()[this._recording() ?? ''] ?? {});
   /** How many comments each phrase has, for the phrases read so far. */
@@ -52,15 +63,54 @@ export class CommentService {
     }
     return counts;
   });
+  /** The comments of the recording shown, for the steps that have any. */
+  readonly byStep = computed(() => {
+    const byStep: Record<string, StepComment[]> = {};
+    for (const [step, thread] of Object.entries(this.threads())) {
+      if (thread.comments?.length) byStep[step] = thread.comments;
+    }
+    return byStep;
+  });
 
-  /** The recording shown now (or none); its threads read before come back. */
+  /** The recording shown now (or none); its comments are read the first time it is shown. */
   show(recording: string | null): void {
     this._recording.set(recording);
+    if (recording) void this.loadAll();
   }
 
   /** The thread of one phrase of the recording shown. */
   thread(stepGuid: string): StepThread {
-    return this.threads()[stepGuid] ?? EMPTY;
+    const thread = this.threads()[stepGuid];
+    if (thread) return thread;
+    return this.read().loaded ? { ...EMPTY, comments: [] } : EMPTY;
+  }
+
+  /** Reads the comments of every phrase of the recording shown; again only with `force`, or after a failure. */
+  async loadAll(force = false): Promise<void> {
+    const recording = this._recording();
+    if (!recording) return;
+    const before = this.reads()[recording] ?? UNREAD;
+    if (before.loading || (before.loaded && !force)) return;
+    this.patchRead(recording, { loading: true, error: null });
+    const result = await this.session.listRecordingComments(recording);
+    if (!result.ok) {
+      this.patchRead(recording, { loading: false, error: messageOf(result, 'gelesen') });
+      return;
+    }
+    const grouped: Record<string, StepComment[]> = {};
+    for (const comment of result.value) (grouped[comment.stepGuid] ??= []).push(comment);
+    this.all.update((all) => {
+      const threads = { ...(all[recording] ?? {}) };
+      // Read phrases that have no comments (any more) are empty; the others take the server's list.
+      for (const [step, thread] of Object.entries(threads)) {
+        if (!grouped[step] && thread.comments) threads[step] = { ...thread, comments: [] };
+      }
+      for (const [step, comments] of Object.entries(grouped)) {
+        threads[step] = { ...(threads[step] ?? EMPTY), comments, loading: false };
+      }
+      return { ...all, [recording]: threads };
+    });
+    this.patchRead(recording, { loading: false, loaded: true });
   }
 
   /** Reads a phrase's comments; again only with `force`, or after a failed read. */
@@ -68,7 +118,8 @@ export class CommentService {
     const recording = this._recording();
     if (!recording) return;
     const before = this.threadOf(recording, stepGuid);
-    if (before.loading || (before.comments && !force)) return;
+    const readAll = this.reads()[recording]?.loaded;
+    if (before.loading || ((before.comments || readAll) && !force)) return;
     this.patch(recording, stepGuid, { loading: true, error: null });
     const result = await this.session.listComments(stepGuid);
     this.patch(
@@ -127,6 +178,10 @@ export class CommentService {
 
   private threadOf(recording: string, stepGuid: string): StepThread {
     return this.all()[recording]?.[stepGuid] ?? EMPTY;
+  }
+
+  private patchRead(recording: string, change: Partial<RecordingRead>): void {
+    this.reads.update((reads) => ({ ...reads, [recording]: { ...(reads[recording] ?? UNREAD), ...change } }));
   }
 
   private patch(recording: string, stepGuid: string, change: Partial<StepThread>): void {

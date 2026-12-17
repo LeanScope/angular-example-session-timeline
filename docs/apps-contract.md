@@ -103,6 +103,7 @@ reads it. The session is the capability: every read and every comment runs on th
 | `POST {controllerUrl}/queries/{queryResourceGuid}` | Runs a **published** Query resource that the choreo links (a query bundle counts). Body `{ variables }` and nothing else |
 | `POST` / `DELETE {controllerUrl}/speak` | Speaks a step of a recording in its persona's voice, in any session state |
 | `GET` / `POST {controllerUrl}/steps/:stepGuid/comments`, `DELETE …/comments/:commentGuid` | Comments on a step of a recording (§6) |
+| `GET {controllerUrl}/recordings/:scenarioGuid/comments` | The comments on every step of a recording (§6) |
 
 Anything the choreo does not link answers 403 `resource-not-linked`; an ended session answers 404.
 Stimulus images need no route: a resource's `image_.fullSizePublicUrl` is public. The app does not
@@ -140,6 +141,10 @@ session: same token, same event stream.
 `201 { guid, stepGuid, text, status, createdAt }`; `GET` lists them oldest first; `DELETE
 …/comments/:commentGuid` answers `204`. They are stored in the recording's repository as one
 `step —REFERENCES→ 🗒️ Comment` relationship per comment.
+
+`GET {controllerUrl}/recordings/:scenarioGuid/comments` answers `200 { comments }`: the comments
+on every step of one recording in a single read, oldest first, each naming its `stepGuid` (agent
+server 0.203.0). The app reads them when it shows a recording, for its comments row.
 
 | Error | The app says |
 |---|---|

@@ -3,21 +3,24 @@ import type { CommentResult, StepComment } from '../../../leanscope/agent-server
 import { CommentService } from './comment.service';
 import { DiscussionService } from './discussion.service';
 
-const comment = (guid: string, text = 'plausibel'): StepComment => ({ guid, stepGuid: 'step-1', text });
+const comment = (guid: string, text = 'plausibel', stepGuid = 'step-1'): StepComment => ({ guid, stepGuid, text });
 
 describe('CommentService', () => {
   const listComments = vi.fn<(step: string) => Promise<CommentResult<StepComment[]>>>();
   const addComment = vi.fn<(step: string, text: string) => Promise<CommentResult<StepComment>>>();
   const deleteComment = vi.fn<(step: string, guid: string) => Promise<CommentResult<void>>>();
+  const listRecordingComments = vi.fn<(recording: string) => Promise<CommentResult<StepComment[]>>>();
 
   beforeEach(() => {
     listComments.mockReset().mockResolvedValue({ ok: true, value: [comment('c1')] });
     addComment.mockReset().mockImplementation(async (_s, text) => ({ ok: true, value: comment('c2', text) }));
     deleteComment.mockReset().mockResolvedValue({ ok: true, value: undefined });
+    // By default the recording's bulk read never answers: the per-phrase reads are tested alone.
+    listRecordingComments.mockReset().mockReturnValue(new Promise(() => undefined));
     TestBed.configureTestingModule({
       providers: [
         CommentService,
-        { provide: DiscussionService, useValue: { session: { listComments, addComment, deleteComment } } },
+        { provide: DiscussionService, useValue: { session: { listComments, addComment, deleteComment, listRecordingComments } } },
       ],
     });
   });
@@ -86,5 +89,36 @@ describe('CommentService', () => {
     deleteComment.mockResolvedValueOnce({ ok: false, status: 404, code: 'comment-not-found', message: 'gone' });
     expect(await comments.remove('step-1', 'c1')).toBe(true);
     expect(comments.thread('step-1')).toMatchObject({ comments: [], error: null });
+  });
+
+  it('reads a whole recording in one call when it is shown', async () => {
+    listRecordingComments.mockResolvedValue({
+      ok: true,
+      value: [comment('c1'), comment('c2', 'zu lang', 'step-3'), comment('c3', 'ja', 'step-3')],
+    });
+    const comments = TestBed.inject(CommentService);
+    comments.show('rec-1');
+    await vi.waitFor(() => expect(comments.read().loaded).toBe(true));
+    expect(listRecordingComments).toHaveBeenCalledWith('rec-1');
+    expect(comments.counts()).toEqual({ 'step-1': 1, 'step-3': 2 });
+    expect(Object.keys(comments.byStep())).toEqual(['step-1', 'step-3']);
+    // A phrase without comments is known to have none: no read of its own.
+    expect(comments.thread('step-2').comments).toEqual([]);
+    await comments.load('step-2');
+    expect(listComments).not.toHaveBeenCalled();
+    // Shown again, it is not read again.
+    comments.show('rec-2');
+    comments.show('rec-1');
+    expect(listRecordingComments).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps why the recording could not be read', async () => {
+    listRecordingComments.mockResolvedValue({ ok: false, status: 0, message: 'down' });
+    const comments = TestBed.inject(CommentService);
+    comments.show('rec-1');
+    await vi.waitFor(() => expect(comments.read().error).toBe(
+      'Der Kommentar konnte nicht gelesen werden: der Server ist nicht erreichbar.',
+    ));
+    expect(comments.read().loaded).toBe(false);
   });
 });

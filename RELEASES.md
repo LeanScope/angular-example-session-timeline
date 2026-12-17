@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.18.0 — 2026-12-17
+
+**Comments get their own row** on the timeline, instead of a 🗨 button on each phrase.
+
+- **Kommentare row**, topmost and pinned like the guide and stimuli rows. Each commented phrase
+  shows as a white pill (🗨 and the number of comments) at the start of its step; hovering a pill
+  shows the comments, a click opens them to read, write and delete.
+- **Commenting by clicking the row.** Over the empty row a short line in the track heads' colour
+  snaps to the start of the phrase under the mouse; resting there says what a click does. A click
+  opens that phrase's comments with the text field focused. The phrases themselves carry no
+  comment button any more.
+- **"Zum nächsten Kommentar"**, right of ▶: the cursor jumps to the next commented phrase after
+  the time selected (also while playing); off after the last one.
+- **One read per recording.** A recording's comments are read together when it is shown, through
+  the agent server's new `GET {controllerUrl}/recordings/<scenario>/comments` (0.203.0)
+  (`LeanScopeSessionService.listRecordingComments`), instead of one read per phrase.
+
 ## 0.17.0 — 2026-12-16
 
 The recordings app as **one hub session per user**, on the agent server's apps contract 0.200.0

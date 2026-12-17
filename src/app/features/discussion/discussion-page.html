@@ -290,8 +290,9 @@
       (exportVtt)="exportVtt()"
       (importVtt)="pickVtt()"
       (openRecording)="openRecordingPicker()"
-      [commentCounts]="commentCounts()"
+      [comments]="timelineComments()"
       (commentOpen)="openComments($event)"
+      (seek)="player.seek($event)"
     />
 
     @if (commentAt(); as at) {

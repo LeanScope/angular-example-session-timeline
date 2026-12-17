@@ -4,9 +4,11 @@ import {
   ElementRef,
   afterNextRender,
   computed,
+  effect,
   inject,
   input,
   output,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -19,9 +21,17 @@ import { CommentService } from '../state/comment.service';
 const EDGE = 8;
 /** The popover's width (px), also used to keep it inside the viewport. */
 const WIDTH = 320;
+/** Between the anchor and the popover (px): room for the caret. */
+const GAP = 10;
+/** Below the anchor needs this much room (px), else it opens above when there is more room there. */
+const PREFERRED_HEIGHT = 360;
+/** At most this tall (px, 28rem). */
+const MAX_HEIGHT = 448;
+/** Where the caret sits from the popover's left edge when the anchor allows (px). */
+const CARET_INSET = 24;
 
 /**
- * The comments of one phrase, under its comment button on the timeline: the list (oldest
+ * The comments of one phrase, under its pill in the timeline's comments row: the list (oldest
  * first, each with a delete button), a text field (1–4000 characters) and "Kommentieren".
  * Reads and writes through `CommentService`; its errors show here, never swallowed.
  */
@@ -34,11 +44,15 @@ const WIDTH = 320;
     'aria-modal': 'false',
     '[attr.aria-label]': '"Kommentare zu " + speaker()',
     '[style.top.px]': 'position().top',
+    '[style.bottom.px]': 'position().bottom',
     '[style.left.px]': 'position().left',
+    '[style.--caret-x.px]': 'position().caret',
+    '[attr.data-side]': 'position().side',
     '(document:keydown.escape)': 'closed.emit()',
     '(document:pointerdown)': 'outside($event)',
   },
   template: `
+    <div class="body" [style.max-height.px]="position().maxHeight">
     <header>
       <div class="phrase">
         <strong>{{ speaker() }}</strong>
@@ -108,24 +122,50 @@ const WIDTH = 320;
         </button>
       </div>
     </form>
+    </div>
   `,
   styles: `
     :host {
       position: fixed;
       z-index: 40;
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-3);
       box-sizing: border-box;
       width: ${WIDTH}px;
-      max-height: min(28rem, calc(100vh - ${EDGE * 2}px));
-      padding: var(--space-3);
-      overflow: auto;
       border: 1px solid var(--color-border);
       border-radius: var(--radius-md);
       background: var(--color-surface);
       box-shadow: 0 0.5rem 1.5rem color-mix(in srgb, var(--color-text) 16%, transparent);
       font-size: var(--text-sm);
+    }
+    /* The caret points at the commented phrase's start: a rotated square on the edge facing it. */
+    :host::before {
+      content: '';
+      position: absolute;
+      left: calc(var(--caret-x, ${CARET_INSET}px) - 6px);
+      width: 10px;
+      height: 10px;
+      border: 1px solid var(--color-border);
+      background: var(--color-surface);
+      transform: rotate(45deg);
+    }
+    :host([data-side='above'])::before {
+      bottom: -6px;
+      border-top-color: transparent;
+      border-left-color: transparent;
+    }
+    :host([data-side='below'])::before {
+      top: -6px;
+      border-right-color: transparent;
+      border-bottom-color: transparent;
+    }
+    .body {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      box-sizing: border-box;
+      padding: var(--space-3);
+      overflow: auto;
+      border-radius: inherit;
     }
     header {
       display: flex;
@@ -213,7 +253,7 @@ export class CommentPopover {
   readonly stepGuid = input.required<string>();
   readonly speaker = input('');
   readonly phrase = input('');
-  /** The comment button it opens under (viewport px). */
+  /** The pill (or the line in the comments row) it opens under (viewport px). */
   readonly anchor = input.required<{ top: number; bottom: number; left: number }>();
   readonly closed = output<void>();
 
@@ -229,17 +269,38 @@ export class CommentPopover {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
 
-  /** Under the button, kept inside the viewport (above it when there is no room below). */
+  /**
+   * Right at the anchor, with the caret on its x: below it when there is room, else above it
+   * where there is more room. Above, it is anchored by its bottom edge, so it grows upwards
+   * from the anchor whatever its height. Kept inside the viewport; the body scrolls beyond.
+   */
   protected readonly position = computed(() => {
     const { top, bottom, left } = this.anchor();
     const room = typeof window === 'undefined' ? { w: 1280, h: 800 } : { w: window.innerWidth, h: window.innerHeight };
-    const x = Math.min(Math.max(EDGE, left), room.w - WIDTH - EDGE);
-    const below = room.h - bottom > 320;
-    return { left: x, top: below ? bottom + 4 : Math.max(EDGE, top - 4 - Math.min(448, room.h - EDGE * 2)) };
+    const x = Math.min(Math.max(EDGE, left - CARET_INSET), room.w - WIDTH - EDGE);
+    const caret = Math.min(Math.max(14, left - x), WIDTH - 14);
+    const roomBelow = room.h - bottom - GAP - EDGE;
+    const roomAbove = top - GAP - EDGE;
+    const below = roomBelow >= PREFERRED_HEIGHT || roomBelow >= roomAbove;
+    const maxHeight = Math.max(160, Math.min(MAX_HEIGHT, below ? roomBelow : roomAbove));
+    return below
+      ? { side: 'below', left: x, caret, top: bottom + GAP, bottom: null, maxHeight }
+      : { side: 'above', left: x, caret, top: null, bottom: room.h - top + GAP, maxHeight };
   });
 
   constructor() {
     afterNextRender(() => this.field()?.nativeElement.focus());
+    // Another phrase picked in the comments row: a fresh field, ready to type (a draft never
+    // lands on a phrase it was not written for).
+    let shown: string | null = null;
+    effect(() => {
+      const step = this.stepGuid();
+      if (shown !== null && shown !== step) {
+        untracked(() => this.text.reset());
+        queueMicrotask(() => this.field()?.nativeElement.focus());
+      }
+      shown = step;
+    });
   }
 
   protected async submit(): Promise<void> {
@@ -262,10 +323,13 @@ export class CommentPopover {
       : date.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
   }
 
-  /** A press outside closes it; the comment buttons open their own one (handled on the timeline). */
+  /**
+   * A press outside closes it. The comments row is not outside: its pills and clicks open the
+   * phrase they name in this popover (handled on the timeline).
+   */
   protected outside(event: PointerEvent): void {
     const target = event.target as Element | null;
-    if (!target || this.host.nativeElement.contains(target) || target.closest?.('[data-clip-comment]')) return;
+    if (!target || this.host.nativeElement.contains(target) || target.closest?.('[data-clip-comment], .track-comments')) return;
     this.closed.emit();
   }
 }
