@@ -290,6 +290,14 @@ export class DiscussionPage implements OnInit {
     if (this.loadingRecording()) return `${listed ?? 'Aufzeichnung'} wird geladen …`;
     return listed || this.recordedTitle() || 'Aufzeichnung wählen';
   });
+  /** The recording shown, or on its way, as the breadcrumb names it; null when there is none. */
+  protected readonly recordingCrumb = computed(() => {
+    const guid = this.loadingRecording() ?? this.shownRecording();
+    if (!guid) return null;
+    return this.recordings()?.find((r) => r.guid === guid)?.title || this.recordedTitle() || 'Aufzeichnung';
+  });
+  /** The first level of the page: the discussion, or its analysis. */
+  protected readonly view = signal<'discussion' | 'analysis'>('discussion');
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
@@ -508,11 +516,19 @@ export class DiscussionPage implements OnInit {
       observer.observe(fold);
       onCleanup(() => observer.disconnect());
     });
+    // Home › Gruppendiskussion › the recording ×; without a recording, the guide if there is one.
+    // With a recording shown, "Gruppendiskussion" and the "×" both close it: back to the tiles.
     effect(() => {
       const guide = this.store.guide()?.title;
+      const recording = this.recordingCrumb();
+      const close = () => this.clearRecording();
       shell.crumbs.set([
-        { label: 'Gruppendiskussion', link: '/' },
-        ...(guide ? [{ label: guide }] : []),
+        recording ? { label: 'Gruppendiskussion', action: close } : { label: 'Gruppendiskussion', link: '/' },
+        ...(recording
+          ? [{ label: recording, remove: { label: 'Aufzeichnung schließen', action: close } }]
+          : guide
+            ? [{ label: guide }]
+            : []),
       ]);
     });
   }
@@ -663,6 +679,12 @@ export class DiscussionPage implements OnInit {
       if (file) void file.text().then((text) => this.showVtt(text, file.name));
     });
     input.click();
+  }
+
+  /** Shows the discussion or its analysis; a player running stops on the way out. */
+  protected show(view: 'discussion' | 'analysis'): void {
+    if (view !== 'discussion' && this.player.open()) this.closePlayer();
+    this.view.set(view);
   }
 
   /** Opens the list of the repository's recordings, read anew; in the hub, heads for browse. */

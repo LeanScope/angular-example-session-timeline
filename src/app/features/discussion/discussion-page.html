@@ -1,5 +1,5 @@
 <header class="top">
-  @if (!ui.compact()) {
+  @if (view() === 'discussion' && !ui.compact()) {
     <button
       ds-button
       variant="ghost"
@@ -16,24 +16,24 @@
     </button>
   }
 
-  <!-- The recording shown, and the way to another: the middle of the top bar. -->
-  <div class="recording-switch">
-    <button
-      ds-button
-      variant="ghost"
-      type="button"
-      class="recording-trigger"
-      aria-haspopup="dialog"
-      [attr.aria-expanded]="pickerOpen()"
-      [disabled]="!canRead()"
-      [title]="canRead() ? 'Aufzeichnung wählen' : 'Ohne Sitzung gibt es keine Aufzeichnungen.'"
-      (click)="openRecordingPicker()"
-    >
-      <ds-icon name="report" />
-      <span class="recording-title">{{ recordingLabel() }}</span>
-      <ds-icon name="chevron-down" />
+  <!-- The first level: the discussion, or its analysis. The recording shown is named, and
+       closed, in the shell's breadcrumb. -->
+  <nav class="tabs" aria-label="Ansicht">
+    <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
+      <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
     </button>
-    @if (shownRecording()) {
+    <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
+      <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+    </button>
+  </nav>
+
+  <div class="top-end">
+    <!-- The status light sits in the shell's header; without a shell (embedded) it is here. -->
+    @if (shell.embedded) {
+      <ds-status [state]="status().state" [label]="status().label" [title]="status().title" />
+    }
+    <!-- Without a shell (embedded) there is no breadcrumb to close the recording from: here. -->
+    @if (shell.embedded && shownRecording()) {
       <button
         ds-button
         variant="ghost"
@@ -46,15 +46,8 @@
         <ds-icon name="close" />
       </button>
     }
-  </div>
 
-  <div class="top-end">
-    <!-- The status light sits in the shell's header; without a shell (embedded) it is here. -->
-    @if (shell.embedded) {
-      <ds-status [state]="status().state" [label]="status().label" [title]="status().title" />
-    }
-
-    @if (!ui.previewHidden()) {
+    @if (view() === 'discussion' && !ui.previewHidden()) {
       <button
         ds-button
         variant="ghost"
@@ -70,7 +63,7 @@
       </button>
     }
 
-    @if (!ui.compact()) {
+    @if (view() === 'discussion' && !ui.compact()) {
       <button
         ds-button
         variant="ghost"
@@ -137,8 +130,19 @@
   />
 }
 
+@if (view() === 'analysis') {
+  <!-- The analysis of the discussion: to come. -->
+  <section class="hub-panel start-panel" aria-label="Analyse">
+    <ds-icon name="chart" />
+    <p>Die Analyse folgt in Kürze.</p>
+  </section>
+}
+
+<!-- Kept while the analysis shows, so the timeline is where it was on the way back. -->
 <div
   class="discussion-view"
+  [class.away]="view() !== 'discussion'"
+  [attr.inert]="view() === 'discussion' ? null : ''"
   [class.compact]="ui.compact()"
   [class.sidebar-closed]="!ui.sidebarOpen()"
   [class.detail-closed]="!ui.detailOpen()"

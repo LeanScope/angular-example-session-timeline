@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
-import { DsStatus } from '../../design-system';
+import { DsIcon, DsStatus } from '../../design-system';
 import { BrandService } from '../../design-system/brand.service';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { ShellContext } from './shell-context';
@@ -15,7 +15,7 @@ import { ShellContext } from './shell-context';
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, DsStatus],
+  imports: [RouterOutlet, RouterLink, DsIcon, DsStatus],
   host: { '[class.embedded]': 'shell.embedded' },
   template: `
     @if (!shell.embedded) {
@@ -34,10 +34,25 @@ import { ShellContext } from './shell-context';
             <span class="separator" aria-hidden="true">
               <svg viewBox="0 0 16 16"><path d="M6.94 3.15l4.5 4.5a.5.5 0 0 1 0 .7l-4.5 4.5a.5.5 0 0 1-.71-.7L10.38 8 6.23 3.85a.5.5 0 0 1 .71-.7z" /></svg>
             </span>
-            @if (last || !crumb.link) {
-              <span class="current" [title]="crumb.label" [attr.aria-current]="last ? 'page' : null">{{ crumb.label }}</span>
+            @if (crumb.action && !last) {
+              <button type="button" class="crumb-action" [title]="crumb.label" (click)="crumb.action()">{{ crumb.label }}</button>
+            } @else if (last) {
+              <span class="current" [title]="crumb.label" aria-current="page">{{ crumb.label }}</span>
+            } @else if (!crumb.link) {
+              <span class="crumb-text" [title]="crumb.label">{{ crumb.label }}</span>
             } @else {
               <a [routerLink]="crumb.link" [title]="crumb.label">{{ crumb.label }}</a>
+            }
+            @if (crumb.remove; as remove) {
+              <button
+                type="button"
+                class="crumb-remove"
+                [attr.aria-label]="remove.label"
+                [title]="remove.label"
+                (click)="remove.action()"
+              >
+                <ds-icon name="close" />
+              </button>
             }
           }
         </nav>
@@ -109,18 +124,50 @@ import { ShellContext } from './shell-context';
       white-space: nowrap;
     }
     .breadcrumb a,
+    .crumb-action,
+    .crumb-text,
     .current {
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .breadcrumb a {
+    .breadcrumb a,
+    .crumb-action,
+    .crumb-text {
       flex: 0 1 auto;
       min-width: 2em;
       color: var(--color-muted);
       text-decoration: none;
     }
-    .breadcrumb a:hover {
+    .crumb-action {
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .breadcrumb a:hover,
+    .crumb-action:hover {
       text-decoration: underline;
+    }
+    // The "×" that takes the crumb before it away: a round icon button right after its label.
+    .crumb-remove {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 1.75rem;
+      height: 1.75rem;
+      padding: 0;
+      border: 0;
+      border-radius: var(--radius-pill);
+      background: none;
+      color: var(--color-muted);
+      cursor: pointer;
+    }
+    .crumb-remove:hover {
+      background: var(--color-surface-sunken);
+      color: var(--color-text);
     }
     .current {
       flex: 0 0.001 auto;

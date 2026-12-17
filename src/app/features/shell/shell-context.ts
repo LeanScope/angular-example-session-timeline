@@ -7,6 +7,10 @@ export interface Crumb {
   label: string;
   /** Router link; the last crumb is the current page and needs none. */
   link?: string;
+  /** Instead of a link: what clicking the crumb does (e.g. close what the crumbs after it name). */
+  action?: () => void;
+  /** An "×" after the crumb that takes away what it names; `label` says what for. */
+  remove?: { label: string; action: () => void };
 }
 
 /** The page's status light at the right end of the shell's header ("● Demo"). */
