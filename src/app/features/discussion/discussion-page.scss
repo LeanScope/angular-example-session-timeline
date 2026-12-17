@@ -161,6 +161,8 @@
 }
 
 .stage {
+  // The floating busy mark (app-busy-line) centres itself in the stage.
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -308,6 +310,14 @@
     font-size: var(--text-sm);
     color: var(--color-danger, inherit);
   }
+}
+
+// The session starting, a recording loading, or a start that failed: centred in the stage's room.
+.hub-panel.start-panel {
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
 }
 
 .hub-error {

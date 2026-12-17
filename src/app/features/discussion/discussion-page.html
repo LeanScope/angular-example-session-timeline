@@ -163,14 +163,30 @@
   <section class="stage" aria-label="Diskussion">
     <!-- The hub session asks what to do, or for a recording, and nothing is shown yet: its
          question as tiles in the middle of the page, no timeline. -->
-    @if (hubPanel()) {
-      <div class="hub-panel" [attr.aria-busy]="hubBusy() ? 'true' : null" [class.busy]="!!hubBusy()">
+    @if (startFailure(); as failure) {
+      <!-- The app's session could not start (e.g. an unknown app or choreo in the URL). -->
+      <div class="hub-panel start-panel">
+        <p class="error" role="alert">{{ failure }}</p>
+        <button ds-button variant="secondary" type="button" (click)="toApps()">Zu den Apps</button>
+      </div>
+    } @else if (stageWaiting(); as label) {
+      <!-- Nothing to show yet (the session starting, a recording loading): the brand's busy mark. -->
+      <div class="hub-panel start-panel" aria-busy="true">
+        <app-busy-line [label]="label" />
+      </div>
+    } @else if (hubPanel()) {
+      <div
+        class="hub-panel"
+        [attr.aria-busy]="hubBusy() ? 'true' : null"
+        [class.busy]="!!hubBusy()"
+        [class.start-panel]="!!loadingRecording()"
+      >
         @if (loadingRecording()) {
           <!-- A recording on its way: nothing else until it has turns to show. -->
           <app-busy-line [label]="recordingLabel()" />
         } @else {
           @if (hubBusy(); as label) {
-            <app-busy-line [label]="label" />
+            <app-busy-line [label]="label" [floating]="true" />
           }
           <app-recording-tiles
             [recordings]="recordings()"

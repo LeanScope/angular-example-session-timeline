@@ -138,7 +138,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
   ],
   host: {
     '[class.player-mode]': 'player.open()',
-    '[class.hub-panel-mode]': 'hubPanel()',
+    '[class.hub-panel-mode]': 'panelMode()',
     '[attr.data-theme]': "player.open() ? 'dark' : null",
     '(document:keydown.escape)': 'closePlayer()',
   },
@@ -196,6 +196,35 @@ export class DiscussionPage implements OnInit {
     // itself, whatever task the session runs; the hub's tasks are its controls (▶, comments).
     return !this.shownRecording();
   });
+  /**
+   * The app's session is on its way: the URL names an app, and the session (launched, resumed or
+   * followed) has not yet said which task runs. No timeline yet: it would show nothing.
+   */
+  protected readonly appStarting = computed(
+    () => !this.isDemo() && !!this.launch.address() && this.hub.view() === null,
+  );
+  /** Why the app's session did not start (an unknown app or choreo, no access, …); null while it may. */
+  protected readonly startFailure = computed(() => {
+    if (!this.appStarting()) return null;
+    const state = this.discussion.state();
+    if (state !== 'error' && state !== 'ended') return null;
+    return (
+      this.discussion.error() ?? this.launcher.error() ?? 'Die Sitzung konnte nicht gestartet werden.'
+    );
+  });
+  /**
+   * What the main content waits for before it has anything to show: the app's session starting,
+   * or a recording loading outside the hub; null when it shows the hub or the timeline.
+   */
+  protected readonly stageWaiting = computed<string | null>(() => {
+    if (this.appStarting()) return this.startFailure() ? null : 'Sitzung wird gestartet …';
+    if (!this.inHub() && this.loadingRecording() && !this.shownRecording()) return this.recordingLabel();
+    return null;
+  });
+  /** The main content is a panel in place of the stage: the hub's tiles, a wait or a failure. */
+  protected readonly panelMode = computed(
+    () => this.hubPanel() || this.appStarting() || !!this.stageWaiting(),
+  );
   /** The user closed the recording with "X": the session's pick stays closed until they pick. */
   private readonly recordingClosed = signal(false);
   /** What the page waits for in the hub, said where it is rebuilt; `null` when idle. */
@@ -684,6 +713,11 @@ export class DiscussionPage implements OnInit {
     };
     const returnUrl = this.router.serializeUrl(this.router.createUrlTree(['/'], { queryParams: params }));
     void this.router.navigate(['/login'], { queryParams: { returnUrl } });
+  }
+
+  /** Out of an app that could not start: to the app resources the user reaches. */
+  protected toApps(): void {
+    void this.router.navigate(['/apps']);
   }
 
   /** Reads the released recordings again, after they could not be read. */
