@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.19.3 — 2026-12-17
+
+**A session that is over says so.**
+
+- When the hub's session ends (e.g. at its fixed expiry) or loses its connection, a banner says
+  so and offers "Sitzung neu starten". Before, the page showed nothing, and the next recording
+  picked timed out with "Die Aufnahmeauswahl hat nicht geantwortet".
+- A recording picked while the session is still at work (e.g. answering in the Analyse tab) keeps
+  waiting instead of timing out after 45 s.
+- A real timeout now says "Die Sitzung hat die gewählte Aufnahme nicht übernommen" and logs the
+  task that runs and what it asks (`[hub] the pick of … found no way to browse`).
+
 ## 0.19.1 — 2026-12-17
 
 **A second question in the Analyse tab gets its answer.**

@@ -87,11 +87,17 @@
     <a href="?demo=wahlplakate">Demo Wahlplakate</a>.
   </p>
 }
-@if (unreachable()) {
+@if (unreachable() || sessionOver()) {
   <p class="banner warn" role="alert">
     <span>
-      Die Sitzung kann LeanScope nicht mehr lesen (ihr Lesezugriff ist abgelaufen). Starte sie neu: die
-      gewählte Aufzeichnung musst du danach noch einmal wählen.
+      @if (unreachable()) {
+        Die Sitzung kann LeanScope nicht mehr lesen (ihr Lesezugriff ist abgelaufen).
+      } @else if (discussion.state() === 'ended') {
+        Die Sitzung ist beendet.
+      } @else {
+        Die Verbindung zur Sitzung ist abgebrochen.
+      }
+      Starte sie neu: die gewählte Aufzeichnung musst du danach noch einmal wählen.
       @if (launcher.error(); as error) {
         {{ error }}
       }

@@ -735,6 +735,15 @@ export class DiscussionPage implements OnInit {
    * its read access ran out. Starting it over (`restartSession`) is the way out.
    */
   protected readonly unreachable = signal(false);
+  /**
+   * The hub's session is over after it ran (ended, e.g. at its fixed expiry, or lost its
+   * connection): nothing answers its picks any more, and starting it over is the way out.
+   */
+  protected readonly sessionOver = computed(() => {
+    if (!this.inHub()) return false;
+    const state = this.discussion.state();
+    return state === 'ended' || state === 'error';
+  });
   protected readonly launcher = inject(AppLauncher);
   private readonly auth = inject(LeanScopeAuthService);
 

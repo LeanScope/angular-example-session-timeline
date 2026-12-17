@@ -231,19 +231,50 @@ export class HubViewState {
    */
   async pickVia(guid: string): Promise<boolean> {
     if (this.recordingAsked() !== undefined) return this.pickRecording(guid);
-    if (this._submitting()) return false;
+    // A session that is over takes no pick any more: the page offers to start it over.
+    if (this._submitting() || this.sessionOver()) return false;
     this.dropTarget();
     const before = this.picked();
     this.picked.set(guid);
     this.queued.set(guid);
+    this.armQueueTimer(guid, before);
+    return true;
+  }
+
+  /** The session is over (ended, or lost its connection): nothing answers it any more. */
+  private sessionOver(): boolean {
+    const state = this.session.state();
+    return state === 'ended' || state === 'error';
+  }
+
+  /**
+   * Gives a queued pick up when the session does not get to browse in time. While the session
+   * is still at work (an analysis answer can take a minute), the pick keeps waiting; when the
+   * session is over, it is dropped quietly (the page says so and offers a restart).
+   */
+  private armQueueTimer(guid: string, before: string | null): void {
     clearTimeout(this.queueTimer);
     this.queueTimer = setTimeout(() => {
       if (this.queued() !== guid) return;
+      const state = this.session.state();
+      if (state === 'working' || state === 'connecting' || state === 'waiting') {
+        console.info(`[hub] the session is still at work (${state}): the pick of ${guid} keeps waiting`);
+        this.armQueueTimer(guid, before);
+        return;
+      }
       this.queued.set(null);
       this.picked.set(before);
-      this._error.set('Die Aufnahmeauswahl hat nicht geantwortet. Bitte noch einmal wählen.');
+      if (this.sessionOver()) {
+        console.warn(`[hub] the session is over (${state}): the pick of ${guid} was not taken`);
+        return;
+      }
+      const question = this.session.pendingQuestion();
+      console.warn(
+        `[hub] the pick of ${guid} found no way to browse: ${this.running()} runs and asks ` +
+          `${question ? `${question.guid} (${question.fieldKeys.join(', ')})` : 'nothing'}`,
+      );
+      this._error.set('Die Sitzung hat die gewählte Aufnahme nicht übernommen. Bitte noch einmal wählen.');
     }, SWITCH_TIMEOUT_MS * 3);
-    return true;
   }
 
   /**

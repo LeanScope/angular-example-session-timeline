@@ -60,6 +60,7 @@ describe('HubViewState', () => {
   const error = signal<string | null>(null);
   const steps = signal<{ actorSymbolRef: string | null; line: string }[]>([]);
   const submit = vi.fn(async (_answer: Record<string, unknown>) => true);
+  const state = signal<string>('asking');
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -67,11 +68,12 @@ describe('HubViewState', () => {
     pendingQuestion.set(null);
     error.set(null);
     steps.set([]);
+    state.set('asking');
     submit.mockReset().mockResolvedValue(true);
     TestBed.configureTestingModule({
       providers: [
         HubViewState,
-        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit, steps } } },
+        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit, steps, state } } },
       ],
     });
   });
@@ -226,9 +228,43 @@ describe('HubViewState', () => {
     stack.set([HUB]);
     pendingQuestion.set(hubQuestion(true));
     await hub.pickVia('rec-1');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 3);
     expect(hub.pick()).toBeNull();
-    expect(hub.error()).toMatch(/nicht geantwortet/);
+    expect(hub.error()).toMatch(/nicht übernommen/);
+    warn.mockRestore();
+  });
+
+  it('keeps a queued pick waiting while the session is still at work', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB, task('ask-recording')]);
+    pendingQuestion.set(null);
+    state.set('working');
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    await hub.pickVia('rec-1');
+    vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 3);
+    expect(hub.pick()).toBe('rec-1');
+    expect(hub.busy()).toBe(true);
+    expect(hub.error()).toBeNull();
+    info.mockRestore();
+  });
+
+  it('takes no pick, and says nothing of its own, once the session is over', async () => {
+    const hub = TestBed.inject(HubViewState);
+    stack.set([HUB, task('play-recording')]);
+    state.set('ended');
+    expect(await hub.pickVia('rec-1')).toBe(false);
+    expect(hub.busy()).toBe(false);
+
+    // Over while the pick waited: dropped quietly (the page offers the restart).
+    state.set('working');
+    await hub.pickVia('rec-2');
+    state.set('ended');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.advanceTimersByTime(SWITCH_TIMEOUT_MS * 3);
+    expect(hub.pick()).toBeNull();
+    expect(hub.error()).toBeNull();
+    warn.mockRestore();
   });
 
   it('moves the session to the task a control stands for, in the background', async () => {
