@@ -5,7 +5,7 @@ customer's own domain, for example `https://mindline.centigrade.de/group-discuss
 classic installs an app as a resource in a repository, shows one tile per installed app on its
 home screen, and opens the app with a running session. No login token ever goes into a URL.
 
-This app implements the contract of **agent server 0.207.0**. The server's own description:
+This app implements the contract of **agent server 0.208.0**. The server's own description:
 `leanscope-agent-server/docs/apps.md`, `docs/clean-app-urls.md`, `docs/recordings-app-hub-flow.md`
 and `docs/step-comments.md`.
 
@@ -31,9 +31,14 @@ its **ref**: its `customId` when it has one, else its `_guid`. A `name` paramete
 
 Everything else stays where it already is. Do not copy it onto the app resource:
 
-- **The page** is the entry choreo's Theme parameter `uiBaseUrl` (e.g.
-  `https://mindline.centigrade.de/group-discussion/`), used verbatim: no path is appended. A
-  choreo without a theme opens in the agent server's own UI.
+- **The app brings its theme** (agent server 0.208.0): a relationship from the app resource to a
+  Theme (`REFERENCES`). In the app's session it is the theme of every choreo and step that has no
+  theme of its own, the hub's tasks included. Its edge's overrides are the app's own: set the page
+  there.
+- **The page** is that theme's `uiBaseUrl` (e.g. `https://mindline.centigrade.de/group-discussion/`),
+  used verbatim: no path is appended. A running choreo whose own theme states a `uiBaseUrl` opens
+  there instead; one whose theme states none (empty or `none`) keeps the app's page. Without either
+  the session opens in the agent server's own UI. A hub app leaves its choreos without a theme.
 - **The theme** the page wears comes from the session (§5), never from the URL.
 - **Session behaviour** (`autoStart`, …) is the entry choreo's Config resource.
 

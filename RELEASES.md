@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.20.2 — 2026-12-21
+
+**The app brings its theme (agent server 0.208.0).**
+
+- The app's page is the `uiBaseUrl` of the app resource's own theme (an app →REFERENCES→ Theme edge)
+  instead of each choreo's theme. A hub app's choreos attach no theme: in the app's session they
+  wear the app's. `docs/apps-contract.md`, `docs/hosting-apps.md`, `AGENTS.md` and the README say so.
+
 ## 0.20.1 — 2026-12-21
 
 **An app resource can name its `supportMode`.**

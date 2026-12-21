@@ -109,7 +109,7 @@ handle (`inventory`, `tool_activity`, `tts_audio`, …). The full API is in the
 
 LeanScope classic installs an app as an **app resource** in a repository (entry choreo, session
 arguments such as `sessionScope = account` for one session per user) and shows one tile per app
-resource. A click launches the session on the agent server and opens the theme's `uiBaseUrl` with
+resource. A click launches the session on the agent server and opens the app's theme's `uiBaseUrl` with
 the app's address: `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The
 contract for classic is in
 [docs/apps-contract.md](docs/apps-contract.md), and hosting under one customer domain is in

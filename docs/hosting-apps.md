@@ -56,8 +56,9 @@ app's host.
 
 ## LeanScope
 
-- The entry choreo's Theme gets `uiBaseUrl = https://mindline.centigrade.de/group-discussion/`:
-  the app's page, used verbatim. The agent server adds only query parameters
+- The app resource's theme edge (app →REFERENCES→ Theme) gets
+  `uiBaseUrl = https://mindline.centigrade.de/group-discussion/`: the app's page, used verbatim.
+  The app's choreos attach no theme of their own (agent server 0.208.0). The agent server adds only query parameters
   (`?repo=…&app=…&choreo=…&sessionToken=…`, see [apps-contract.md](apps-contract.md)), so
   `APP_NAME` is just where the build lives, not something the server needs to know.
 - Every signed-in member of a repository who opens an app spends the agent server's LLM keys, not
@@ -65,7 +66,7 @@ app's host.
 
 ## Local development
 
-`npm start` serves the app at `http://localhost:4200/`. Set the Theme's `uiBaseUrl` to
-`http://localhost:4200/` (on the theme edge of the choreo you work on), and a launch from LeanScope
-comes back to the dev server. Note that this redirects every launch of that theme edge, for
-everyone, until it is set back.
+`npm start` serves the app at `http://localhost:4200/`. Set the `uiBaseUrl` on the app's theme edge
+to `http://localhost:4200/`, and a launch of the app from LeanScope comes back to the dev server.
+Note that this redirects every launch of that app, for everyone, until it is set back. A choreo run
+on its own (not as an app) still takes the `uiBaseUrl` of its own theme edge.

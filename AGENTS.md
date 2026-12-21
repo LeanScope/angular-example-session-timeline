@@ -82,7 +82,8 @@ you're on.
 
 An app is installed in a repository as an **app resource** ("Custom Agentic Session App": entry
 choreo, session arguments such as `sessionScope = account`). LeanScope classic launches its session
-and opens the theme's `uiBaseUrl` with the app's address,
+and opens the `uiBaseUrl` of the app's theme (an app →REFERENCES→ Theme edge; the app's choreos
+attach none) with the app's address,
 `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The same address without a
 token launches the app for the signed-in user; opened directly, the app lists the app resources at
 `/apps` after login. `&supportMode=off|reactive|proactive|dev` on that address keeps the agent
