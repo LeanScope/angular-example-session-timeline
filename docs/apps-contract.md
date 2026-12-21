@@ -5,7 +5,7 @@ customer's own domain, for example `https://mindline.centigrade.de/group-discuss
 classic installs an app as a resource in a repository, shows one tile per installed app on its
 home screen, and opens the app with a running session. No login token ever goes into a URL.
 
-This app implements the contract of **agent server 0.208.0**. The server's own description:
+This app implements the contract of **agent server 0.209.0**. The server's own description:
 `leanscope-agent-server/docs/apps.md`, `docs/clean-app-urls.md`, `docs/recordings-app-hub-flow.md`
 and `docs/step-comments.md`.
 
@@ -40,7 +40,11 @@ Everything else stays where it already is. Do not copy it onto the app resource:
   there instead; one whose theme states none (empty or `none`) keeps the app's page. Without either
   the session opens in the agent server's own UI. A hub app leaves its choreos without a theme.
 - **The theme** the page wears comes from the session (§5), never from the URL.
-- **Session behaviour** (`autoStart`, …) is the entry choreo's Config resource.
+- **Session behaviour** (`autoStart`, `autoTransition`, …) is the app's Config (agent server
+  0.209.0): a relationship from the app resource to a Config resource (`REFERENCES`). In the app's
+  session it is the Config of every choreo without one of its own, the hub's tasks included; its
+  edge's overrides are the app's own. A choreo that attaches its own Config keeps it. A hub app
+  leaves its choreos without a Config.
 
 ## 2. The address
 

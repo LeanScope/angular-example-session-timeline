@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.20.4 — 2026-12-21
+
+**The app brings its Config (agent server 0.209.0).**
+
+- Session behaviour (`autoStart`, `autoTransition`, …) comes from the app resource's own Config (an
+  app →REFERENCES→ Config edge) instead of the entry choreo's. A hub app's choreos attach no
+  Config: in the app's session they run under the app's. `docs/apps-contract.md` says so. No code
+  change.
+
 ## 0.20.3 — 2026-12-21
 
 **`supportMode` shows the support widget again.**
