@@ -491,24 +491,14 @@ export class DiscussionPage implements OnInit {
       }
       lastView = view;
     });
-    // The session's chat (the director's questions, everything the app has no place for) shows
-    // in the agent server's support widget.
+    // The session's chat shows in the agent server's support widget, only when the address asks
+    // for it (`supportMode`): then one widget for the whole session, whatever the page shows or
+    // answers. Endusers (`off`) never see it: the page answers the session's questions itself.
     effect(() => {
       const session = this.discussion.session.session();
       const supportMode = this.supportMode();
-      // Support on: one widget for the whole session, whatever the page shows or answers.
-      if (supportMode !== 'off') {
-        if (!session?.sessionToken) return this.widget.hide();
-        return this.widget.show(session.sessionToken, { supportMode, hostSlots: PAGE_ANSWERED_FIELDS });
-      }
-      // A prepared session (created only to read what it sends first) has nothing to say yet.
-      // A recording shown has no chat of its own, unless the hub session shows it and still talks.
-      // In the hub, the app answers the hub's choice, the recording and `back` itself.
-      const quiet = this.inHub() ? this.hub.answersHere() : this.recorded();
-      if (!session?.sessionToken || quiet || this.player.open() || this.discussion.prepared()) {
-        return this.widget.hide();
-      }
-      this.widget.show(session.sessionToken);
+      if (supportMode === 'off' || !session?.sessionToken) return this.widget.hide();
+      this.widget.show(session.sessionToken, { supportMode, hostSlots: PAGE_ANSWERED_FIELDS });
     });
     // The parked widget (minimized, or with a quick message) sits next to the place where the
     // current question is answered.

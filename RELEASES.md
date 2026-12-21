@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.20.3 — 2026-12-21
+
+**`supportMode` shows the support widget again.**
+
+- `agentUiUrl` names the agent server's UI again (`https://dev.agents.leanscope.ai`). It was emptied
+  in 0.18.1 to switch the widget off, so no `supportMode` could bring it back.
+- `off` (or no `supportMode`) never shows the widget: the page answers every question itself, as
+  since 0.18.1. The rule from before 0.18.1 (show the widget while the session asks something the
+  page has no place for) is gone.
+
 ## 0.20.2 — 2026-12-21
 
 **The app brings its theme (agent server 0.208.0).**

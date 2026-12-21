@@ -40,8 +40,7 @@ export const APP_URL_PARAMS = {
 
 /**
  * How the agent server's support widget accompanies the session:
- * - `off`: as for every enduser, the widget only appears while the session asks something the
- *   app has no place for;
+ * - `off`: as for every enduser, no widget: the page answers the session's questions itself;
  * - `reactive`: one widget for the whole session, which only answers the user;
  * - `proactive`: the same, and it brings itself into play (quick messages, later a guided tour);
  * - `dev`: like `proactive`, with capabilities for the developer to come.

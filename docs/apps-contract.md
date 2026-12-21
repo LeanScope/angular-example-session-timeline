@@ -64,10 +64,10 @@ The server opens the app at its page, with the app's address as query parameters
   every address it moves to (including the one a launch returns, which names none) and hands it to
   the widget under the same name (`…&supportMode=…`, with `hostSlots` for the fields the page
   answers itself):
-  - `off` (also absent, or unknown): as for every enduser. The widget only appears while the session
-    asks something the page has no place for.
-  - `reactive`: one widget for the whole session (it is no longer hidden while the page answers, the
-    player runs or a recording shows), and it only answers the user.
+  - `off` (also absent, or unknown): as for every enduser. No widget: the page answers the session's
+    questions itself.
+  - `reactive`: one widget for the whole session, whatever the page shows or answers, and it only
+    answers the user.
   - `proactive`: the same, and it brings itself into play (quick messages; a guided tour later).
   - `dev`: like `proactive` for now; developer capabilities follow.
 
