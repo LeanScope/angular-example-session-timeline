@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.20.1 — 2026-12-21
+
+**An app resource can name its `supportMode`.**
+
+- Agent server 0.207.0 reads `supportMode` from the 🧩 Custom Agentic Session App resource and
+  puts it on the address it opens the app at, so a launch from LeanScope classic carries it. The
+  app keeps that value. Only a `supportMode` on the page's own address replaces it.
+- `docs/apps-contract.md`: the parameter in the app resource table and where the mode comes from
+  (page, then the app resource, then `off`).
+
 ## 0.20.0 — 2026-12-21
 
 **`&supportMode=` keeps the support widget on the page for the whole session.**

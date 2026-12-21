@@ -5,7 +5,7 @@ customer's own domain, for example `https://mindline.centigrade.de/group-discuss
 classic installs an app as a resource in a repository, shows one tile per installed app on its
 home screen, and opens the app with a running session. No login token ever goes into a URL.
 
-This app implements the contract of **agent server 0.200.0**. The server's own description:
+This app implements the contract of **agent server 0.207.0**. The server's own description:
 `leanscope-agent-server/docs/apps.md`, `docs/clean-app-urls.md`, `docs/recordings-app-hub-flow.md`
 and `docs/step-comments.md`.
 
@@ -23,6 +23,7 @@ deleting the resource uninstalls the app.
 | `sessionScope` | no | `fresh` (default) or `account`: one session per user, resumed on every launch. |
 | `sessionIdleTimeoutInMinutes` | no | Ends the session this long after the latest launch; the next launch resumes it. |
 | `openIn` | no | `tab` (default) or `embedded`: how classic opens the app. |
+| `supportMode` | no | `reactive`, `proactive` or `dev`: the server puts it on the address it opens the app at (`&supportMode=…`, §2). `off` or empty puts nothing there. |
 
 The tile shows the resource's own `line` (title), `description` and image. An app is addressed by
 its **ref**: its `customId` when it has one, else its `_guid`. A `name` parameter from before
@@ -65,7 +66,13 @@ The server opens the app at its page, with the app's address as query parameters
   - `proactive`: the same, and it brings itself into play (quick messages; a guided tour later).
   - `dev`: like `proactive` for now; developer capabilities follow.
 
-  The widget's behaviors per mode need agent server 0.206.0; an older widget ignores the parameter.
+  Where it comes from: the page's own address wins (the app keeps it on the address a launch
+  returns), else the app resource's `supportMode` (§1), which the server writes on the address it
+  opens the app at, so a launch from LeanScope classic carries it; else `off`. The server never
+  writes `off`. Since `off` is the same as absent, a page can't switch off an app resource's mode.
+
+  The widget's behaviors per mode need agent server 0.206.0, the app resource parameter 0.207.0; an
+  older widget ignores the parameter.
 
 The one place that knows this scheme: `src/app/leanscope/app-address.ts`.
 

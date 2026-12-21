@@ -23,7 +23,7 @@ const refused = (status: number, code: string) => json({ error: { code, message:
  * The agent server's apps routes for app `reviews` in 2449: `choreo=nope` is no epic of its entry,
  * `ghost` is no app, `twins` has two choreos with one ref, `keyless` needs API keys.
  */
-function setup(opts: { signedIn?: boolean; reset?: () => Response } = {}) {
+function setup(opts: { signedIn?: boolean; reset?: () => Response; address?: string } = {}) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -39,7 +39,7 @@ function setup(opts: { signedIn?: boolean; reset?: () => Response } = {}) {
       if (app === 'twins') return refused(409, 'ambiguous-ref');
       if (app === 'keyless') return refused(422, 'api-keys-required');
       if (body.overrides?.choreo === 'nope') return refused(400, 'not-offered-by-entry');
-      return json({ sessionToken: 'fresh', controllerUrl: `${SERVER}/api/v1/sessions/fresh`, url: ADDRESS, joined: true });
+      return json({ sessionToken: 'fresh', controllerUrl: `${SERVER}/api/v1/sessions/fresh`, url: opts.address ?? ADDRESS, joined: true });
     }
     return new Response('not found', { status: 404 });
   });
@@ -84,6 +84,21 @@ describe('AppLauncher', () => {
     // The server is not told: support is the page's business.
     expect(calls[0]!.body).toEqual({ repositoryId: 2449 });
     expect(redirect).toHaveBeenCalledWith(`${ADDRESS}&supportMode=reactive`);
+  });
+
+  it('keeps the app resource’s supportMode the server answers with, when the page names none', async () => {
+    const answered = `${ADDRESS}&supportMode=reactive`;
+    const { redirect, launcher, launch } = setup({ address: answered });
+    launch.locate('?repo=2449&app=reviews');
+    expect(await launcher.open()).toBe(true);
+    expect(redirect).toHaveBeenCalledWith(answered);
+  });
+
+  it('lets the page’s own supportMode replace the app resource’s', async () => {
+    const { redirect, launcher, launch } = setup({ address: `${ADDRESS}&supportMode=reactive` });
+    launch.locate('?repo=2449&app=reviews&supportMode=dev');
+    expect(await launcher.open()).toBe(true);
+    expect(redirect).toHaveBeenCalledWith(`${ADDRESS}&supportMode=dev`);
   });
 
   it('leaves `overrides` out when the address names no choreo', async () => {
