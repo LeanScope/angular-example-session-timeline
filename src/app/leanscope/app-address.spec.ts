@@ -4,6 +4,8 @@ import {
   choreoUrlSearch,
   readAppAddress,
   runningChoreoOf,
+  supportModeOf,
+  supportModeParams,
   syncChoreoUrl,
   takeSessionToken,
   tokenFor,
@@ -39,6 +41,43 @@ describe('readAppAddress', () => {
   it('writes an address as query parameters', () => {
     expect(appAddressParams({ repositoryId: 7, app: 'g-1' })).toEqual({ repo: '7', app: 'g-1' });
     expect(appAddressParams({ repositoryId: 7, app: 'g-1', choreo: 'c' })).toEqual({ repo: '7', app: 'g-1', choreo: 'c' });
+  });
+});
+
+describe('supportMode on the address', () => {
+  it('is off when absent, and named otherwise', () => {
+    expect(supportModeOf('?repo=2449&app=reviews')).toBe('off');
+    for (const mode of ['off', 'reactive', 'proactive', 'dev'] as const) {
+      expect(supportModeOf(`?repo=2449&app=reviews&supportMode=${mode}`)).toBe(mode);
+    }
+  });
+
+  it('is off for an unknown value, and says so', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(supportModeOf('?supportMode=loud')).toBe('off');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown supportMode "loud"'));
+    warn.mockRestore();
+  });
+
+  it('is part of the app address, except off', () => {
+    expect(readAppAddress('?repo=2449&app=reviews&supportMode=reactive')).toEqual({
+      repositoryId: 2449,
+      app: 'reviews',
+      supportMode: 'reactive',
+    });
+    expect(readAppAddress('?repo=2449&app=reviews&supportMode=off')).toEqual({ repositoryId: 2449, app: 'reviews' });
+  });
+
+  it('survives a navigation that rebuilds the address', () => {
+    const address = readAppAddress('?repo=2449&app=reviews&choreo=main&supportMode=dev')!;
+    const search = `?${new URLSearchParams(appAddressParams(address))}`;
+    expect(readAppAddress(search)).toEqual(address);
+    expect(appAddressParams({ repositoryId: 1, app: 'a', supportMode: 'off' })).toEqual({ repo: '1', app: 'a' });
+  });
+
+  it('travels alone to a page outside the app (e.g. the app list)', () => {
+    expect(supportModeParams('proactive')).toEqual({ supportMode: 'proactive' });
+    expect(supportModeParams('off')).toEqual({});
   });
 });
 

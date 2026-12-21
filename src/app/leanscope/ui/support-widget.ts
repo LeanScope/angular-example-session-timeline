@@ -1,4 +1,5 @@
 import { DOCUMENT, Injectable, inject } from '@angular/core';
+import { APP_URL_PARAMS, type SupportMode } from '../app-address';
 import { LEANSCOPE_CONFIG } from '../leanscope.config';
 
 /** The loader's path on the agent server's UI, and the title of the iframe it creates. */
@@ -19,6 +20,20 @@ export type WidgetState = 'minimized' | 'hint' | 'modal' | 'fullscreen';
 /** The widget is the pill (`minimized` or `hint`): it sits at the host's anchor. */
 export function isParked(state: WidgetState | undefined): boolean {
   return state === 'minimized' || state === 'hint';
+}
+
+/** How the page wants the widget (agent server 0.206.0 reads both from the widget's URL). */
+export interface WidgetOptions {
+  /**
+   * How it accompanies the session, under the same name as on the app's address
+   * (`supportMode`). `off` puts nothing on the URL: the widget behaves as for every enduser.
+   */
+  supportMode?: SupportMode;
+  /**
+   * The field keys the app answers in its own UI (`hostSlots`): for a form that asks only for
+   * these, the widget points to the app instead of showing a second form.
+   */
+  hostSlots?: readonly string[];
 }
 
 /** The widget's own geometry, as it tells the loader (`lsa/support/geometry`). */
@@ -59,11 +74,16 @@ export class SupportWidget {
 
   /**
    * Shows the chat of the session with this token. It wears the session's own theme: the server's
-   * UI reads it from the session (0.200.0), nothing on the URL pins it.
+   * UI reads it from the session (0.200.0), nothing on the URL pins it. The same token and options
+   * keep the iframe as it is (no reload), so its chat stays.
    */
-  show(sessionToken: string): void {
+  show(sessionToken: string, options: WidgetOptions = {}): void {
     if (!this.available) return;
     const query = new URLSearchParams({ sessionToken, appShell: 'widget' });
+    if (options.supportMode && options.supportMode !== 'off') {
+      query.set(APP_URL_PARAMS.supportMode, options.supportMode);
+    }
+    if (options.hostSlots?.length) query.set('hostSlots', options.hostSlots.join(','));
     const src = `${this.origin}/?${query}`;
     if (src === this.shownSrc) return;
     this.shownSrc = src;

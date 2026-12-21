@@ -6,7 +6,7 @@ import type { AppSummary } from '../../leanscope/agent-server.types';
 import { AppsError, LeanScopeAppsService } from '../../leanscope/leanscope-apps.service';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
-import { appAddressParams } from '../../leanscope/app-address';
+import { appAddressParams, supportModeOf } from '../../leanscope/app-address';
 
 /** The app resources of one repository. */
 interface RepositoryGroup {
@@ -196,7 +196,11 @@ export class LaunchPage implements OnInit {
   }
 
   protected open(app: AppSummary): void {
-    void this.router.navigate(['/'], { queryParams: appAddressParams({ repositoryId: app.repositoryId, app: app._guid }) });
+    // The list keeps the support mode it was opened with (`/apps?supportMode=…`).
+    const supportMode = supportModeOf(window.location.search);
+    void this.router.navigate(['/'], {
+      queryParams: appAddressParams({ repositoryId: app.repositoryId, app: app._guid, supportMode }),
+    });
   }
 
   protected signOut(): void {

@@ -76,6 +76,16 @@ describe('AppLauncher', () => {
     expect(launcher.status()).toBe('leaving');
   });
 
+  it('keeps the page’s supportMode on the address the server answers', async () => {
+    const { calls, redirect, launcher, launch } = setup();
+    launch.locate('?repo=2449&app=reviews&supportMode=reactive');
+
+    expect(await launcher.open()).toBe(true);
+    // The server is not told: support is the page's business.
+    expect(calls[0]!.body).toEqual({ repositoryId: 2449 });
+    expect(redirect).toHaveBeenCalledWith(`${ADDRESS}&supportMode=reactive`);
+  });
+
   it('leaves `overrides` out when the address names no choreo', async () => {
     const { calls, launcher, launch } = setup();
     launch.locate('?repo=2449&app=reviews');

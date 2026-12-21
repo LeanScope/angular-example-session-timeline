@@ -85,7 +85,9 @@ choreo, session arguments such as `sessionScope = account`). LeanScope classic l
 and opens the theme's `uiBaseUrl` with the app's address,
 `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The same address without a
 token launches the app for the signed-in user; opened directly, the app lists the app resources at
-`/apps` after login. `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows
+`/apps` after login. `&supportMode=off|reactive|proactive|dev` on that address keeps the agent
+server's support widget on the page for the whole session (anything but `off`); the app carries it
+through every navigation and launch (`docs/apps-contract.md`). `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows
 this URL scheme; `LeanScopeLaunch` knows which way the app was opened and which repository and
 choreo follow from it. Read the repository through `RepositoryResourcesService` and drive the
 session through `LeanScopeSessionService`, so every way keeps working. A hub choreo enters its

@@ -53,6 +53,19 @@ The server opens the app at its page, with the app's address as query parameters
 - **Without a token the URL is the app's address**: opened by a signed-in user, it launches the
   app (§3); not signed in, it leads to the login and back.
 - `resetSession=1` deletes the user's own session of the app before the launch (start over).
+- `supportMode=off|reactive|proactive|dev` says how the agent server's support widget accompanies
+  the session. It belongs to whoever opened the page, not to the session, so the app keeps it on
+  every address it moves to (including the one a launch returns, which names none) and hands it to
+  the widget under the same name (`…&supportMode=…`, with `hostSlots` for the fields the page
+  answers itself):
+  - `off` (also absent, or unknown): as for every enduser. The widget only appears while the session
+    asks something the page has no place for.
+  - `reactive`: one widget for the whole session (it is no longer hidden while the page answers, the
+    player runs or a recording shows), and it only answers the user.
+  - `proactive`: the same, and it brings itself into play (quick messages; a guided tour later).
+  - `dev`: like `proactive` for now; developer capabilities follow.
+
+  The widget's behaviors per mode need agent server 0.206.0; an older widget ignores the parameter.
 
 The one place that knows this scheme: `src/app/leanscope/app-address.ts`.
 

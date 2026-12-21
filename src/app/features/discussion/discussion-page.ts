@@ -20,7 +20,7 @@ import { DsButton, DsIcon, DsStatus, type DsStatusState } from '../../design-sys
 import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.config';
 import { RepositoryResourcesService, isUnreachableRead } from '../../leanscope/repository-resources.service';
 import { AppLauncher, type LaunchTarget } from '../../leanscope/app-launcher.service';
-import { APP_URL_PARAMS, appAddressParams } from '../../leanscope/app-address';
+import { APP_URL_PARAMS, appAddressParams, supportModeParams } from '../../leanscope/app-address';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
 import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { SupportWidget } from '../../leanscope/ui/support-widget';
@@ -71,6 +71,15 @@ import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
 import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
 import { HubViewState, type HubView } from './state/hub-view';
+import { BACK_FIELD, HUB_CHOICE_FIELD, NEED_INPUT_FIELD, RECORDING_FIELD } from './model/hub-choice';
+
+/**
+ * The fields the page answers with its own controls (hub choice and its input, recording, back):
+ * a widget that stays on the page points to the page for a form asking only for these. Not the
+ * analysis' `message` on its own: a director's free-text question uses that key, and only the
+ * widget can answer it.
+ */
+const PAGE_ANSWERED_FIELDS = [HUB_CHOICE_FIELD, NEED_INPUT_FIELD, RECORDING_FIELD, BACK_FIELD] as const;
 import { AnalysisState } from './state/analysis';
 import { AnalysisPanel } from './analysis/analysis-panel';
 import { PlayerService } from './player/player.service';
@@ -190,6 +199,12 @@ export class DiscussionPage implements OnInit {
    * its tasks runs (a `choreo` frame came). A choreo running alone sends such frames too.
    */
   protected readonly inHub = computed(() => !this.isDemo() && !!this.launch.address() && this.hub.view() !== null);
+  /**
+   * How the support widget accompanies the session (`supportMode` on the address). `off`, as for
+   * every enduser: it only appears while the session asks something the page has no place for.
+   * Otherwise it stays for the whole session, so its chat can be read next to the screen and URL.
+   */
+  protected readonly supportMode = computed(() => (this.isDemo() ? 'off' : this.launch.address()?.supportMode ?? 'off'));
   /**
    * In the hub and while browsing, the page is the session's question as tiles: the tasks, or
    * the recordings. No timeline, preview or sidebars: those belong to playing and commenting.
@@ -480,6 +495,12 @@ export class DiscussionPage implements OnInit {
     // in the agent server's support widget.
     effect(() => {
       const session = this.discussion.session.session();
+      const supportMode = this.supportMode();
+      // Support on: one widget for the whole session, whatever the page shows or answers.
+      if (supportMode !== 'off') {
+        if (!session?.sessionToken) return this.widget.hide();
+        return this.widget.show(session.sessionToken, { supportMode, hostSlots: PAGE_ANSWERED_FIELDS });
+      }
       // A prepared session (created only to read what it sends first) has nothing to say yet.
       // A recording shown has no chat of its own, unless the hub session shows it and still talks.
       // In the hub, the app answers the hub's choice, the recording and `back` itself.
@@ -771,7 +792,11 @@ export class DiscussionPage implements OnInit {
   /** To the login, back to the app's address with `resetSession=1` afterwards. */
   private signInToRestart(target: LaunchTarget): void {
     const params = {
-      ...appAddressParams({ repositoryId: Number(target.repositoryId), app: target.app }),
+      ...appAddressParams({
+        repositoryId: Number(target.repositoryId),
+        app: target.app,
+        supportMode: target.supportMode,
+      }),
       [APP_URL_PARAMS.resetSession]: '1',
     };
     const returnUrl = this.router.serializeUrl(this.router.createUrlTree(['/'], { queryParams: params }));
@@ -780,7 +805,7 @@ export class DiscussionPage implements OnInit {
 
   /** Out of an app that could not start: to the app resources the user reaches. */
   protected toApps(): void {
-    void this.router.navigate(['/apps']);
+    void this.router.navigate(['/apps'], { queryParams: supportModeParams(this.supportMode()) });
   }
 
   /** Reads the released recordings again, after they could not be read. */

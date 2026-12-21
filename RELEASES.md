@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.20.0 — 2026-12-21
+
+**`&supportMode=` keeps the support widget on the page for the whole session.**
+
+- **A new address parameter, `supportMode=off|reactive|proactive|dev`.** `off` (also when absent)
+  is the enduser's view, unchanged: the widget only appears while the session asks something the
+  page has no place for. Any other mode keeps one widget for the whole session. It is no longer
+  hidden while the page answers the hub, the player runs or a recording shows, so its chat can be
+  read next to the screen and the URL's `choreo=`.
+- **The widget gets the same name on its URL** (`…&supportMode=reactive`), plus `hostSlots` for the
+  fields the page answers itself (hub choice, recording, back). For those it points to the page
+  instead of offering a second form. `reactive` (no quick messages) and `proactive` need agent
+  server 0.206.0; an older widget ignores both parameters and shows every form.
+- **The mode stays on the address**: through the launch (whose address names none), the restart,
+  the login and the app list (`/apps?supportMode=…`).
+
 ## 0.19.3 — 2026-12-17
 
 **A session that is over says so.**

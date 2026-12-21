@@ -69,6 +69,34 @@ describe('SupportWidget', () => {
     expect(iframe.style.left).toBe('');
   });
 
+  it('puts the support mode and the host slots on the widget URL', () => {
+    const widget = TestBed.inject(SupportWidget);
+    widget.show('tok', { supportMode: 'reactive', hostSlots: ['selectedNeed', 'back'] });
+    const url = new URL(iframe.src);
+    expect(url.origin).toBe(ORIGIN);
+    expect(url.searchParams.get('sessionToken')).toBe('tok');
+    expect(url.searchParams.get('appShell')).toBe('widget');
+    expect(url.searchParams.get('supportMode')).toBe('reactive');
+    expect(url.searchParams.get('hostSlots')).toBe('selectedNeed,back');
+  });
+
+  it('puts nothing on the URL for off, as for every enduser', () => {
+    const widget = TestBed.inject(SupportWidget);
+    widget.show('tok', { supportMode: 'off' });
+    const url = new URL(iframe.src);
+    expect(url.searchParams.has('supportMode')).toBe(false);
+    expect(url.searchParams.has('hostSlots')).toBe(false);
+  });
+
+  it('keeps the iframe for the same session and options (its chat stays)', () => {
+    const widget = TestBed.inject(SupportWidget);
+    widget.show('tok', { supportMode: 'dev' });
+    const src = iframe.src;
+    iframe.src = `${src}#kept`;
+    widget.show('tok', { supportMode: 'dev' });
+    expect(iframe.src).toBe(`${src}#kept`);
+  });
+
   it('posts no anchor to a hidden widget', () => {
     const widget = TestBed.inject(SupportWidget);
     const post = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => undefined);

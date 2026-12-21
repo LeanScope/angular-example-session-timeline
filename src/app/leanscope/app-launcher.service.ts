@@ -1,4 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { type SupportMode, withSupportMode } from './app-address';
 import { LEANSCOPE_REDIRECT } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
 import { LeanScopeLaunch } from './leanscope-launch.service';
@@ -13,6 +14,8 @@ export interface LaunchTarget {
   choreo?: string;
   /** Delete the user's own session of the app first, so the launch starts over. */
   resetSession?: boolean;
+  /** Kept on the address the page leaves for (the server's address names none). */
+  supportMode?: SupportMode;
   initialInput?: Record<string, unknown>;
 }
 
@@ -26,7 +29,7 @@ export interface LaunchTarget {
  *
  * `url` is the app's address with a fresh session token (`<uiBaseUrl>?repo&app&choreo&sessionToken`):
  * the page that opens takes the token off the URL (`LeanScopeLaunch.capture`) and follows the
- * session. With a login the user always gets the same session back, created on the first launch
+ * session. The target's `supportMode` is added to it, so the page keeps its support. With a login the user always gets the same session back, created on the first launch
  * and resumed afterwards; whether it was (`joined`) makes no difference here.
  */
 /** How often a reset is asked while the server reports the session record partly deleted. */
@@ -56,6 +59,7 @@ export class AppLauncher {
           repositoryId: address.repositoryId,
           ...(address.choreo ? { choreo: address.choreo } : {}),
           ...(address.resetSession ? { resetSession: true } : {}),
+          ...(address.supportMode ? { supportMode: address.supportMode } : {}),
         }
       : null;
   }
@@ -81,7 +85,7 @@ export class AppLauncher {
       );
       if (!launched.url?.trim()) return this.fail('The agent server launched the app but named no address to open it at.');
       this._status.set('leaving');
-      this.redirect(launched.url);
+      this.redirect(withSupportMode(launched.url, target.supportMode));
       return true;
     } catch (err) {
       return this.fail(launchErrorMessage(err, target.app));

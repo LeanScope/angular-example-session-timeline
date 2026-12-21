@@ -2,7 +2,8 @@
  * The app address: the one place that knows the URL scheme an app is opened with, and the one
  * owner of the session token that arrives on it (agent server 0.200.0, `docs/clean-app-urls.md`).
  *
- *   <uiBaseUrl>?repo=2449&app=<app ref>[&choreo=<choreo ref>][&resetSession=1][&sessionToken=…]
+ *   <uiBaseUrl>?repo=2449&app=<app ref>[&choreo=<choreo ref>][&resetSession=1]
+ *              [&supportMode=off|reactive|proactive|dev][&sessionToken=…]
  *
  * `app` and `choreo` are REFS: an entity's `customId` when it has one, else its `_guid`. The server
  * resolves either, and writes the same names onto the URLs it hands out. With hash routing the
@@ -15,6 +16,10 @@
  * across tabs is the server's job (`POST /api/v1/apps/:appRef/launch`).
  *
  * Without a token the URL is the app's address: opening it launches the app (into `choreo`).
+ *
+ * `supportMode` says how the agent server's support widget accompanies the session (see
+ * `SupportMode`). It describes who opened the page, not the session, so it stays on the address
+ * through every navigation, and the widget gets the same name on its own URL.
  *
  * Mirrors the agent server's reference client: `ui/src/transport/app-url-schema.ts`,
  * `session-credential.ts`, `choreo-url-sync.ts`. Pure, apart from `syncChoreoUrl`.
@@ -29,7 +34,30 @@ export const APP_URL_PARAMS = {
   choreo: 'choreo',
   /** `1`: delete the user's own session of the app before launching it (start over). */
   resetSession: 'resetSession',
+  /** How the support widget accompanies the session (`SupportMode`); absent = `off`. */
+  supportMode: 'supportMode',
 } as const;
+
+/**
+ * How the agent server's support widget accompanies the session:
+ * - `off`: as for every enduser, the widget only appears while the session asks something the
+ *   app has no place for;
+ * - `reactive`: one widget for the whole session, which only answers the user;
+ * - `proactive`: the same, and it brings itself into play (quick messages, later a guided tour);
+ * - `dev`: like `proactive`, with capabilities for the developer to come.
+ */
+export type SupportMode = 'off' | 'reactive' | 'proactive' | 'dev';
+
+const SUPPORT_MODES: readonly SupportMode[] = ['off', 'reactive', 'proactive', 'dev'];
+
+/** The support mode `search` names; absent or unknown is `off` (an unknown one is logged). */
+export function supportModeOf(search: string): SupportMode {
+  const raw = new URLSearchParams(search).get(APP_URL_PARAMS.supportMode)?.trim();
+  if (!raw) return 'off';
+  if ((SUPPORT_MODES as readonly string[]).includes(raw)) return raw as SupportMode;
+  console.warn(`[support] unknown supportMode "${raw}" (${SUPPORT_MODES.join(', ')}): off`);
+  return 'off';
+}
 
 /** The parameter a session token arrives on. It never stays on the URL. */
 export const SESSION_TOKEN_PARAM = 'sessionToken';
@@ -43,6 +71,8 @@ export interface AppAddress {
   choreo?: string;
   /** Delete the user's own session of the app first, so the launch starts over. */
   resetSession?: boolean;
+  /** How the support widget accompanies the session; absent = `off`. */
+  supportMode?: Exclude<SupportMode, 'off'>;
 }
 
 /** The token as this tab keeps it, with the app it was handed over with (`''` = none). */
@@ -59,21 +89,54 @@ export function readAppAddress(search: string): AppAddress | null {
   if (!app || !Number.isInteger(repositoryId) || repositoryId <= 0) return null;
   const choreo = params.get(APP_URL_PARAMS.choreo)?.trim();
   const resetSession = params.get(APP_URL_PARAMS.resetSession) === '1';
+  const supportMode = supportModeOf(search);
   return {
     repositoryId,
     app,
     ...(choreo ? { choreo } : {}),
     ...(resetSession ? { resetSession } : {}),
+    ...(supportMode !== 'off' ? { supportMode } : {}),
   };
 }
 
-/** The query parameters of an app's address, for `router.navigate([...], { queryParams })`. */
-export function appAddressParams(address: { repositoryId: number; app: string; choreo?: string }): Record<string, string> {
+/**
+ * The query parameters of an app's address, for `router.navigate([...], { queryParams })`.
+ * `supportMode` is written unless it is `off`, so a navigation keeps the page's support.
+ */
+export function appAddressParams(address: {
+  repositoryId: number;
+  app: string;
+  choreo?: string;
+  supportMode?: SupportMode;
+}): Record<string, string> {
   return {
     [APP_URL_PARAMS.repo]: String(address.repositoryId),
     [APP_URL_PARAMS.app]: address.app,
     ...(address.choreo ? { [APP_URL_PARAMS.choreo]: address.choreo } : {}),
+    ...(address.supportMode && address.supportMode !== 'off'
+      ? { [APP_URL_PARAMS.supportMode]: address.supportMode }
+      : {}),
   };
+}
+
+/**
+ * `url` with `supportMode` on its query (an address the agent server hands back for a launch
+ * names no support mode: the page keeps its own). `off` leaves the URL as it is.
+ */
+export function withSupportMode(url: string, mode: SupportMode | undefined): string {
+  if (!mode || mode === 'off') return url;
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set(APP_URL_PARAMS.supportMode, mode);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+/** `supportMode` as query parameters, for a navigation that leaves the app's address (`/apps`). */
+export function supportModeParams(mode: SupportMode): Record<string, string> {
+  return mode === 'off' ? {} : { [APP_URL_PARAMS.supportMode]: mode };
 }
 
 /** The app a URL names, as the key a token is bound to: `<repo>/<app ref>`, or `''` for none. */
