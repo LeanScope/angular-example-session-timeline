@@ -137,6 +137,12 @@ export interface SessionTheme {
 /** Data of the `choreo` SSE event. The whole stack comes every time, and is replayed on connect. */
 export interface ChoreoFrame {
   stack: ChoreoStackFrame[];
+  /**
+   * The choreo a client asked the session to go to (`POST …/choreo`), as it named it, from the
+   * request until the session asks its next question (a server that says so; else absent). The
+   * support widget shows it as "working". Where the session is stays what `stack` says.
+   */
+  movingTo?: string;
 }
 
 /** One step of a running session, as `GET …/history` and the `step` frame carry it. */

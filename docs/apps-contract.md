@@ -175,7 +175,11 @@ session: same token, same event stream.
 - **Moving the session.** From agent server 0.211.0 on: `POST {controllerUrl}/choreo`
   `{ choreo: <ref> }`, from any question; while the session works, the move waits for its next
   question. The route answers `202` and nothing else: a choreo the hub does not offer or keeps
-  closed leaves the session asking at the hub, and the `choreo` event tells. Before that, and as
+  closed leaves the session asking at the hub, and the `choreo` event tells. A server that
+  announces moves also puts `movingTo` (the ref as asked) on the `choreo` event, at once and until
+  the session asks its next question: the support widget shows "working" for that time instead
+  of the question the session left. The app does not read it: its screen is ahead already, and
+  arrival stays what the stack says. Before that, and as
   the fallback: by answering, i.e. the task's `back` facet, then the hub's option. Every answer
   names its question (`X-Submission-Step`), so it is refused (409 `step-changed`) instead of landing
   on a question the session moved to.
