@@ -84,6 +84,11 @@ const SNAP_PX = 8;
 const COMMENT_PREVIEW_CHARS = 140;
 /** Resting this long (ms) on the time axis explains what a click there does. */
 const HINT_DELAY_MS = 800;
+/**
+ * After a click in the tracks the line holds still this long (ms), so the mouse can leave the
+ * timeline (e.g. for Play) without dragging the cursor along.
+ */
+const FREEZE_MS = 1000;
 
 /** The visible window (seconds) and where the tracks area sits in the canvas (px). */
 interface Frame {
@@ -289,6 +294,8 @@ export class MultitrackTimeline {
   private edgeFrame = 0;
   private edgeDirection = 0;
   private lastPointerX = 0;
+  /** Until then (`performance.now()`) the line stays on the clicked cursor, see `FREEZE_MS`. */
+  private frozenUntil = 0;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly canvas = viewChild.required<ElementRef<HTMLElement>>('canvas');
 
@@ -646,6 +653,11 @@ export class MultitrackTimeline {
       // Over the track heads the line stays on the cursor, so a click there shows where it jumped.
       const overTracks = props.time && props.what && props.what !== 'group-label';
       const time = overTracks ? Math.max(0, seconds(props.time!)) : null;
+      if (this.frozen()) {
+        this.hideGhost();
+        this.hideCommentGhost();
+        return;
+      }
       // In the comments row the line snaps to the start of the phrase a click would comment.
       const commenting = time !== null && props.group === COMMENTS && props.what !== 'item';
       const clip = commenting ? (clipAt(this.transcript().clips, time) ?? null) : null;
@@ -657,9 +669,12 @@ export class MultitrackTimeline {
     });
     timeline.on('click', (props: { what?: string; group?: string; item?: string; time?: Date; event?: Event }) => {
       if ((props.event?.target as Element | null)?.closest?.('[data-cast-action]')) return;
-      if (props.what === 'group-label' && props.group) this.selectTrack(String(props.group));
-      else if (!props.time || this.panning()) return;
-      else if (props.group === COMMENTS) {
+      if (props.what === 'group-label' && props.group) return this.selectTrack(String(props.group));
+      if (!props.time || this.panning()) return;
+      // A click in the tracks (not the comments row, not the time axis) sets the cursor: the line
+      // holds still there for a moment, so the mouse can leave for Play.
+      if (props.group !== COMMENTS && (props.what === 'background' || props.what === 'item')) this.freeze();
+      if (props.group === COMMENTS) {
         if (!props.item) this.commentAtPointer(seconds(props.time));
       } else if (props.what === 'axis') {
         // The time axis sets markers: one by a click, another one with Shift.
@@ -747,7 +762,7 @@ export class MultitrackTimeline {
     const rect = center.getBoundingClientRect();
     const after = timeline.getWindow();
     const time = after.start.valueOf() + ((this.lastPointerX - rect.left) / rect.width) * (after.end.valueOf() - after.start.valueOf());
-    this.ui.hoverTime.set(this.snapToMarker(Math.max(0, time / 1000)));
+    if (!this.frozen()) this.ui.hoverTime.set(this.snapToMarker(Math.max(0, time / 1000)));
     if (after.start.valueOf() !== from) this.edgeFrame = requestAnimationFrame(() => this.edgeStep());
   }
 
@@ -755,6 +770,16 @@ export class MultitrackTimeline {
     this.edgeDirection = 0;
     cancelAnimationFrame(this.edgeFrame);
     this.edgeFrame = 0;
+  }
+
+  /** The line shows the cursor, not the mouse, for `FREEZE_MS`. */
+  private freeze(): void {
+    this.frozenUntil = performance.now() + FREEZE_MS;
+    this.ui.hoverTime.set(null);
+  }
+
+  private frozen(): boolean {
+    return performance.now() < this.frozenUntil;
   }
 
   // --- Markers ---------------------------------------------------------------------------------
