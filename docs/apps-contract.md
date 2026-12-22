@@ -172,8 +172,12 @@ session: same token, same event stream.
   follow. A move made elsewhere (the support widget) moves the screen too. `choreo=` is never
   written from the screen.
 - **Moving the session.** From agent server 0.211.0 on: `POST {controllerUrl}/choreo`
-  `{ choreo: <ref> }`, from any question and while the session works. Before that, and as the
-  fallback: by answering, i.e. the task's `back` facet, then the hub's option.
+  `{ choreo: <ref> }`, from any question; while the session works, the move waits for its next
+  question. The route answers `202` and nothing else: a choreo the hub does not offer or keeps
+  closed leaves the session asking at the hub, and the `choreo` event tells. Before that, and as
+  the fallback: by answering, i.e. the task's `back` facet, then the hub's option. Every answer
+  names its question (`X-Expect-Step`), so it is refused (409 `step-changed`) instead of landing
+  on a question the session moved to.
 - **Every question a task asks carries `back`**, its first one too: as its `back` facet, or as
   the option of the task's own choice whose form is that facet (🔎 Aufnahme befragen: "Frage
   stellen" or "Zurück zur Übersicht"). Against a server without the move route, a task that asks

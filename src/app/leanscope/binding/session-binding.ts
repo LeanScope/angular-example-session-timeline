@@ -588,19 +588,19 @@ export class LeanScopeSessionBinding {
       return asking ? { kind: 'blocked' } : { kind: 'wait' };
     }
 
-    // The session is elsewhere. The server's own route first: it works from any question.
+    // The session is elsewhere. A way the hub shows as closed is closed for a move too (the
+    // session would only come back to this question), so that is said at once.
+    const option = question && dest.area !== this.home ? this.entering(question)[dest.area] : undefined;
+    if (option?.disabled) {
+      const open = openPreconditionsOf(option, {}).map((p) => p.label).filter(Boolean);
+      return { kind: 'unavailable', detail: open.join(', ') };
+    }
+    // The server's own route first: it works from any question.
     if (!heading.moved && this.session.moveSupported() !== false) return { kind: 'move' };
     if (heading.moveTaken) return asking ? { kind: 'blocked' } : { kind: 'wait' };
     // Else by answering what the session asks: the hub's option into the area, or the way out
     // of the task that runs.
-    if (question && dest.area !== this.home) {
-      const option = this.entering(question)[dest.area];
-      if (option?.disabled) {
-        const open = openPreconditionsOf(option, {}).map((p) => p.label).filter(Boolean);
-        return { kind: 'unavailable', detail: open.join(', ') };
-      }
-      if (option) return { kind: 'answer', question, build: () => ({ [CHOICE_FIELD]: option.value }) };
-    }
+    if (option && question) return { kind: 'answer', question, build: () => ({ [CHOICE_FIELD]: option.value }) };
     if (question && here !== this.home) {
       const leave = leaveAnswerOf(question, this.leaveKey);
       if (leave) return { kind: 'answer', question, build: () => leave };
@@ -633,7 +633,11 @@ export class LeanScopeSessionBinding {
           // The value is with the session; what is left is the session's own work.
           if (allSent(heading)) heading.done('taken');
         }
-        if (!taken && this._wanted() === heading) this.giveUp(heading, 'refused', this.session.error() ?? undefined);
+        if (taken || this._wanted() !== heading) return;
+        // Refused because another question is pending by now (someone else answered, or the
+        // session moved): no failure, the walk goes on from what the session asks now.
+        if (this.session.pendingQuestion()?.guid !== next.question.guid && !this.session.error()) return;
+        this.giveUp(heading, 'refused', this.session.error() ?? undefined);
       })
       .finally(() => this.stepping.set(false));
   }

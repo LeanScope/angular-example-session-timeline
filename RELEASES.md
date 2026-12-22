@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.22.1 — 2026-12-22
+
+Aligned with the move route as agent server 0.211.0 builds it.
+
+- An answer the server refuses because another question is pending by now (409 `step-changed`)
+  is no failure any more: `submit()` reads what the session asks now and reports no error, and
+  the binding goes on from there instead of showing "did not follow".
+- A way the hub shows as closed is reported at once, without asking the server to move: the
+  0.211.0 route gives no reason, the session would only come back to the hub's question.
+- Docs: the move route takes the request and says nothing else (`202`); the `choreo` event tells.
+
 ## 0.22.0 — 2026-12-22
 
 **One session binding for every app.**

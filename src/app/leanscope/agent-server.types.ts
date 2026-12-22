@@ -268,9 +268,12 @@ export interface AnswersFrame {
 }
 
 /**
- * The answer of `POST …/choreo` (`moveTo`). `applied: false`: the session works on a turn and
- * moves after it. Refused: `unsupported` when the server has no such route (older than 0.211.0),
- * else `code` says why (`precondition-open`, `not-offered-by-entry`, `ambiguous-ref`).
+ * The answer of `POST …/choreo` (`moveTo`). The route only takes the request (agent server
+ * 0.211.0 answers `202 { accepted: true }`): whether the session got there is what the `choreo`
+ * frame says. A choreo the hub does not offer, or offers closed, leaves the session asking at
+ * the hub. `applied: false` and an error `code` (`precondition-open`, `not-offered-by-entry`,
+ * `ambiguous-ref`) are read for a server that says more. `unsupported`: the server has no such
+ * route (older than 0.211.0).
  */
 export type MoveResult =
   | { ok: true; applied: boolean }

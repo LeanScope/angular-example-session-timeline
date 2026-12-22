@@ -365,6 +365,23 @@ describe('LeanScopeSessionBinding', () => {
     });
   });
 
+  it('goes on when an answer was refused because another question is pending by now', async () => {
+    stack.set([HUB, task('ask-recording')]);
+    asks(backQuestion);
+    // Someone else left the task meanwhile: the server refuses the answer and the hub asks.
+    submit.mockImplementationOnce(async () => {
+      stack.set([HUB]);
+      asks(hubQuestion());
+      return false;
+    });
+    takeAnswers(() => stack.set([HUB, task('play-recording')]));
+    void binding.area('play').enter();
+    await walk();
+    expect(binding.stuck()).toBeNull();
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'n-play' }, { expectStep: 'hub-step' });
+    expect(binding.sync()).toBe('in-sync');
+  });
+
   describe('moves by the server route', () => {
     beforeEach(() => moveSupported.set(null));
 
@@ -414,6 +431,15 @@ describe('LeanScopeSessionBinding', () => {
       await walk();
       expect(submit).not.toHaveBeenCalled();
       expect(binding.stuck()).toMatchObject({ reason: 'unavailable', detail: 'no recording picked' });
+    });
+
+    it('does not ask the server for a way the hub shows as closed', async () => {
+      asks(hubQuestion(true));
+      void binding.area('analysis').enter();
+      await walk();
+      expect(moveTo).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(binding.stuck()).toMatchObject({ reason: 'unavailable', detail: 'Aufnahme gewählt' });
     });
 
     it('gives up when the frame does not follow a move that was taken', async () => {

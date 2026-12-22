@@ -128,14 +128,18 @@ notices.
 The binding tries two ways, in this order:
 
 1. **The move route** (agent server 0.211.0): `POST {controllerUrl}/choreo` moves the session
-   from any question, also while it works.
+   from any question: the server drops the open question, returns to the hub and takes the
+   hub's option without asking. While the session works, the move waits for its next question.
+   The route only takes the request; the `choreo` event is what says that the session arrived.
 2. **Answering** (any server): it leaves the running task with its `back` facet, then answers
    the hub's choice with the option that names the choreo, then hands over the values. One
    answer per question the session asks; while the session works, it waits.
 
 It gives up, and says so, when the session asks something that offers no way there (after 5 s),
-when the way is closed (a precondition is open), when an answer or the move is refused, or after
-6 answers. A slot without `askedIn` is not walked to: its value is held until the session asks.
+when the hub shows the way as closed (a precondition is open; the server is then not asked at
+all), when an answer or the move is refused, or after 6 answers. An answer the server refuses
+because another question is pending by now (`X-Expect-Step`, 409 `step-changed`) is no failure:
+someone else moved the session, and the binding goes on from what it asks now. A slot without `askedIn` is not walked to: its value is held until the session asks.
 
 ## What the choreos must offer
 

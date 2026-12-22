@@ -395,8 +395,8 @@ export class LeanScopeSessionService {
   /**
    * Moves the session to a choreo it offers (`POST …/choreo`, agent server 0.211.0): a task of
    * its hub by ref (`customId`, else guid), or the hub's own ref to leave a task. Works from any
-   * question, and while the session works (it then moves after the turn). The `choreo` frame
-   * tells where it is; this only says whether the move was taken.
+   * question, and while the session works (it then moves at its next question). The `choreo`
+   * frame tells where it is; this only says whether the request was taken.
    */
   async moveTo(choreo: string): Promise<MoveResult> {
     const session = this._session();
@@ -435,7 +435,9 @@ export class LeanScopeSessionService {
   /**
    * Answers the pending question. `answer` matches `pendingQuestion().schema`. With `expectStep`
    * (the guid of the question answered), a server from 0.211.0 on refuses the answer when another
-   * question is pending by now (409), so it never lands on a question someone else moved to.
+   * question is pending by now (409 `step-changed`), so it never lands on a question someone
+   * else moved to. That refusal is no error: `false` comes back once the pending question was
+   * read again, so the caller sees what the session asks now.
    */
   async submit(answer: Record<string, unknown>, options: { expectStep?: string } = {}): Promise<boolean> {
     const res = await this.call('/submit', {
@@ -455,6 +457,11 @@ export class LeanScopeSessionService {
       return true;
     }
     if (res.status === 409) {
+      if (options.expectStep && (await errorCode(res)) === 'step-changed') {
+        this._error.set(null);
+        await this.refreshPending();
+        return false;
+      }
       this._error.set('That question is no longer open.');
       void this.refreshPending();
     } else if (res.status === 503) {
@@ -724,6 +731,12 @@ export class LeanScopeSessionService {
     this._state.set('error');
     this.abort?.abort();
   }
+}
+
+/** The `error.code` of a refusal, when it has one. */
+async function errorCode(res: Response): Promise<string | undefined> {
+  const body = (await res.clone().json().catch(() => null)) as { error?: { code?: string } } | null;
+  return body?.error?.code;
 }
 
 /** The error codes of the move route itself: a 404 with one of them is no missing route. */

@@ -43,7 +43,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /** A fake agent server: answers by method + URL and lets the test push SSE frames. */
-function fakeServer({ move = false }: { move?: boolean } = {}) {
+function fakeServer({ move = false, stepChanged = false }: { move?: boolean; stepChanged?: boolean } = {}) {
   const encoder = new TextEncoder();
   let events!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({ start: (c) => (events = c) });
@@ -79,6 +79,8 @@ function fakeServer({ move = false }: { move?: boolean } = {}) {
     if (url === `${CONTROLLER}/theme`) return json({ name: 'mindline', variables: { '--ls-accent': '#c51a1b' }, revision: 1 });
     if (url === `${CONTROLLER}/events`) return new Response(stream, { status: 200 });
     if (url === `${CONTROLLER}/steps/pending`) return json(pending);
+    if (stepChanged && method === 'POST' && url === `${CONTROLLER}/submit`)
+      return json({ error: { code: 'step-changed', message: 'Another question is pending by now.' } }, 409);
     if (method === 'POST' && url === `${CONTROLLER}/submit`)
       return new Response(null, { status: 204 });
     if (move && method === 'POST' && url === `${CONTROLLER}/choreo`) {
@@ -86,7 +88,8 @@ function fakeServer({ move = false }: { move?: boolean } = {}) {
       if (choreo === 'play-recording') {
         return json({ error: { code: 'precondition-open', message: 'no recording picked' } }, 409);
       }
-      return json({ applied: choreo !== 'later' }, 202);
+      // 0.211.0 answers `{ accepted: true }`; `applied` is read for a server that says more.
+      return json(choreo === 'later' ? { applied: false } : { accepted: true }, 202);
     }
     if (method === 'POST' && url === `${CONTROLLER}/speak`) {
       const { stepGuid, requestId } = JSON.parse(String(init?.body)) as { stepGuid: string; requestId?: string };
@@ -517,6 +520,16 @@ describe('LeanScopeSessionService', () => {
       code: 'precondition-open',
       message: 'no recording picked',
     });
+    service.stop();
+  });
+
+  it('takes a refusal for another pending question as no error, and reads what is asked now', async () => {
+    const { server, service } = setup(fakeServer({ stepChanged: true }));
+    await service.start();
+    const before = server.calls.filter((c) => c.url === `${CONTROLLER}/steps/pending`).length;
+    expect(await service.submit({ back: true }, { expectStep: 'step-9' })).toBe(false);
+    expect(service.error()).toBeNull();
+    expect(server.calls.filter((c) => c.url === `${CONTROLLER}/steps/pending`).length).toBe(before + 1);
     service.stop();
   });
 
