@@ -76,6 +76,9 @@ src/app/leanscope/             the LeanScope client: keep it generic
   agent-server.types.ts          request/response and frame types of the Agent Server
   sse-parser.ts                  reads the SSE event stream
   answer-fields.ts               turns a question's JSON Schema into form fields
+  binding/session-binding.ts     binds screens two-way to the session (areas, slots)
+  ui/area.directive.ts           [lsArea]: a tab or button that stands for a choreo
+  ui/sync-notice.ts              <ls-sync-notice>: says when the session did not follow
   ui/transcript.ts               <ls-transcript>: the conversation
   ui/pending-step-form.ts        <ls-pending-step-form>: the form for the open question
 src/app/pages/                 home and session pages
@@ -98,6 +101,36 @@ export class OnboardingPage {
   answer(value: Record<string, unknown>) { return this.session.submit(value); }
 }
 ```
+
+### Screens that follow the session
+
+When a screen stands for a part of the session (a tab for a task of a hub choreo, a picked item
+for one of its answers), don't answer the session from the control. Declare the binding once and
+let it keep both sides together:
+
+```ts
+providers: [
+  provideSessionBinding({
+    areas: { browse: 'pick-recording', analysis: 'ask-recording' },   // area → choreo ref
+    slots: { recording: { key: 'selectedRecording', askedIn: 'browse' } },
+  }),
+]
+```
+
+```html
+<button lsArea="analysis">Analysis</button>
+<ls-sync-notice />
+```
+
+```ts
+binding.screenArea();                     // the area to show
+binding.slot('recording').value();        // what the session holds
+binding.slot('recording').set(guid);      // takes the session there and hands it over
+```
+
+The session is the single source of truth: a move made in another channel (the support widget)
+moves the screen too, and a click the session does not follow is reported, never dropped.
+How it works and what the choreos must offer: [docs/session-binding.md](docs/session-binding.md).
 
 `session.onFrame(frame => …)` passes on every SSE frame, including the ones the service doesn't
 handle (`inventory`, `tool_activity`, `tts_audio`, …). The full API is in the

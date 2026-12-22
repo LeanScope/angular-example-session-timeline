@@ -1,5 +1,32 @@
 # Release notes
 
+## 0.22.0 — 2026-12-22
+
+**One session binding for every app.**
+
+- New in the generic part of the template (`src/app/leanscope/binding/`):
+  `LeanScopeSessionBinding`, declared per app with `provideSessionBinding({ areas, slots })`. An
+  **area** of the screen stands for a choreo, a **slot** for a field key. The session is the
+  single source of truth: the screen shows `screenArea()` and `slot(id).value()`, a control names
+  a destination (`area(id).enter()`, `slot(id).set(value)`), and the binding gets the session
+  there. One destination at a time, never dropped silently (`sync()`, `stuck()`, `retry()`).
+  Guide: `docs/session-binding.md`.
+- UI pieces: `[lsArea]` (a tab or button bound to an area) and `<ls-sync-notice>`.
+- `LeanScopeSessionService`: `values()` (what the session holds, from the new `answers` event),
+  `moveTo(ref)` (the server's move route), `submit(answer, { expectStep })`.
+- No more guessing from titles: the hub's options name their choreo (`x-choreo`) and what is
+  missing (`x-disabledBy`), agent server 0.210.0. Against an older server an area may still state
+  a deprecated `legacyTitle`.
+- The recordings page runs on the binding throughout; `HubViewState`, `hub-choice.ts` and the
+  page's own session effects are gone. What changed for the user:
+  - The player opens and closes with the session: "Abspielen" in the support widget opens it,
+    leaving the play task closes it.
+  - "×" on a recording asks the session for another one (the browse task) instead of hiding the
+    recording locally, so page, widget and URL agree.
+  - The "Analyse" tab is closed, with the reason as its tooltip, while the session offers no way
+    there (no recording picked yet).
+  - Documents and the cast of an own discussion are handed over through the same binding.
+
 ## 0.21.0 — 2026-12-22
 
 **Screen and session stay in step.**

@@ -2,8 +2,9 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
 import { AnalysisState, answerAfter, withRecording } from './analysis';
+import { LeanScopeSessionBinding, provideSessionBinding } from '../../../leanscope/binding/session-binding';
 import { DiscussionService } from './discussion.service';
-import { HubViewState } from './hub-view';
+import { DISCUSSION_BINDING } from './session-areas';
 
 const human = (line: string) => ({ actorSymbolRef: 'human', line });
 const agent = (line: string) => ({ actorSymbolRef: 'agent-1', line });
@@ -30,8 +31,11 @@ describe('AnalysisState', () => {
   const stack = signal<readonly ChoreoStackFrame[]>([]);
   const pendingQuestion = signal<PendingQuestion | null>(null);
   const error = signal<string | null>(null);
+  const state = signal('asking');
+  const values = signal<Record<string, unknown>>({});
   const steps = signal<{ actorSymbolRef: string | null; line: string }[]>([]);
-  const submit = vi.fn(async (_answer: Record<string, unknown>) => true);
+  const submit = vi.fn(async (_answer: Record<string, unknown>, _options?: unknown) => true);
+  const session = { choreoStack: stack, pendingQuestion, error, submit, steps, state, values, moveSupported: signal(false) };
   const messageAsk: PendingQuestion = {
     guid: 'ask-step',
     question: 'Was möchtest du über die gewählte Aufnahme wissen?',
@@ -39,80 +43,124 @@ describe('AnalysisState', () => {
     required: ['message'],
     schema: { type: 'object', properties: { message: { type: 'string', maxLength: 150 } } },
   };
+  /** The task's own choice after an answer: another question, or back. */
+  const choiceAsk: PendingQuestion = {
+    guid: 'answer-step',
+    fieldKeys: ['selectedNeed'],
+    required: ['selectedNeed'],
+    schema: {
+      type: 'object',
+      properties: {
+        selectedNeed: {
+          type: 'string',
+          oneOf: [
+            { const: 'need-back', title: 'Zurück zur Übersicht', inputSchema: { type: 'object', properties: { back: { type: 'boolean' } } } },
+            { const: 'need-ask', title: 'Frage stellen', inputSchema: { type: 'object', properties: { message: { type: 'string' } } } },
+          ],
+        },
+      },
+    },
+  };
+  /** Lets the binding hand the question over (its effects, then the answer it sent). */
+  const walk = async () => {
+    for (let i = 0; i < 4; i++) {
+      TestBed.tick();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    TestBed.tick();
+  };
+  /** The session takes answers as the real one does: the question is gone, and it works. */
+  const takeAnswers = () =>
+    submit.mockImplementation(async () => {
+      pendingQuestion.set(null);
+      state.set('working');
+      return true;
+    });
 
   beforeEach(() => {
     stack.set([{ scenarioGuid: 'hub', scenarioCustomId: 'main' }, { scenarioGuid: 'ask', scenarioCustomId: 'ask-recording' }]);
     pendingQuestion.set(messageAsk);
+    state.set('asking');
+    values.set({ selectedRecording: 'rec-1' });
     steps.set([human('{"selectedRecording":"rec-1"}'), agent('Was möchtest du über die gewählte Aufnahme wissen?')]);
-    submit.mockReset().mockResolvedValue(true);
+    submit.mockReset();
+    takeAnswers();
     TestBed.configureTestingModule({
       providers: [
-        HubViewState,
+        provideSessionBinding(DISCUSSION_BINDING),
         AnalysisState,
-        { provide: DiscussionService, useValue: { session: { choreoStack: stack, pendingQuestion, error, submit, steps } } },
+        { provide: DiscussionService, useValue: { session } },
       ],
     });
   });
 
   it('asks the question, then shows the answer the session gives', async () => {
     const analysis = TestBed.inject(AnalysisState);
-    expect(TestBed.inject(HubViewState).running()).toBe('analysis');
+    expect(TestBed.inject(LeanScopeSessionBinding).sessionArea()).toBe('analysis');
     expect(analysis.canAsk()).toBe(true);
     // WORKAROUND (see `withRecording`): the recording’s note takes room from the question.
     expect(analysis.maxLength()).toBe(150 - '\n\n(selectedRecording: rec-1)'.length);
 
-    expect(await analysis.ask('  Wer spricht am meisten? ')).toBe(true);
-    expect(submit).toHaveBeenCalledWith({ message: 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)' });
+    const asked = analysis.ask('  Wer spricht am meisten? ');
+    await walk();
+    expect(await asked).toBe(true);
+    expect(submit).toHaveBeenCalledWith(
+      { message: 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)' },
+      { expectStep: 'ask-step' },
+    );
     expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
     expect(analysis.waiting()).toBe(true);
     expect(analysis.canAsk()).toBe(false);
 
     steps.update((list) => [...list, human('{"message":"Wer spricht am meisten?"}'), agent('Vor allem **Maren**.')]);
     expect(analysis.turns()[0].answer).toBe('Vor allem **Maren**.');
+    // The session asks again: the next question can go in.
+    pendingQuestion.set(choiceAsk);
+    state.set('asking');
+    await walk();
     expect(analysis.waiting()).toBe(false);
+    expect(analysis.canAsk()).toBe(true);
   });
 
-  it('sends the question with the option of the task’s own choice, and again when asked on its own', async () => {
+  it('sends the question with the option of the task’s own choice whose form asks for it', async () => {
     const analysis = TestBed.inject(AnalysisState);
-    pendingQuestion.set({
-      guid: 'answer-step',
-      fieldKeys: ['selectedNeed'],
-      required: ['selectedNeed'],
-      schema: {
-        type: 'object',
-        properties: {
-          selectedNeed: {
-            type: 'string',
-            oneOf: [
-              { const: 'need-back', title: 'Zurück zur Übersicht' },
-              { const: 'need-ask', title: 'Frage stellen' },
-            ],
-          },
-        },
-      },
-    });
+    pendingQuestion.set(choiceAsk);
     expect(analysis.canAsk()).toBe(true);
 
-    expect(await analysis.ask('Wer fand die Plakate am besten?')).toBe(true);
-    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-ask', needInput: { message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' } });
-    expect(analysis.turns()).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: null }]);
+    const asked = analysis.ask('Wer fand die Plakate am besten?');
+    await walk();
+    expect(await asked).toBe(true);
+    expect(submit).toHaveBeenLastCalledWith(
+      { selectedNeed: 'need-ask', needInput: { message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' } },
+      { expectStep: 'answer-step' },
+    );
+    expect(submit).toHaveBeenCalledTimes(1);
 
-    // The session asks for the text on its own before it answers: it goes in again.
-    pendingQuestion.set(messageAsk);
-    TestBed.tick();
-    expect(submit).toHaveBeenLastCalledWith({ message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' });
-    expect(submit).toHaveBeenCalledTimes(2);
-
-    pendingQuestion.set(null);
     steps.update((list) => [...list, human('{"message":"…"}'), agent('**Sandra** mag die Zwei.')]);
     expect(analysis.turns()).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: '**Sandra** mag die Zwei.' }]);
   });
 
+  it('starts a new conversation when the session holds another recording', async () => {
+    const analysis = TestBed.inject(AnalysisState);
+    const asked = analysis.ask('Wer?');
+    await walk();
+    await asked;
+    expect(analysis.turns()).toHaveLength(1);
+    values.set({ selectedRecording: 'rec-2' });
+    TestBed.tick();
+    expect(analysis.turns()).toEqual([]);
+  });
+
   it('drops the question when the session does not take it', async () => {
     const analysis = TestBed.inject(AnalysisState);
-    submit.mockResolvedValue(false);
-    expect(await analysis.ask('Wer?')).toBe(false);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    submit.mockReset().mockResolvedValue(false);
+    const asked = analysis.ask('Wer?');
+    await walk();
+    expect(await asked).toBe(false);
     expect(analysis.turns()).toEqual([]);
+    vi.restoreAllMocks();
   });
 
   it('asks nothing while the task takes no question', async () => {

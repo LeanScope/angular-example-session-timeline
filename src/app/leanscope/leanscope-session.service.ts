@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import type {
   ActorRef,
+  AnswersFrame,
   ChoreoFrame,
   ChoreoStackFrame,
   SessionTheme,
@@ -8,6 +9,7 @@ import type {
   EndReason,
   GateFrame,
   HistoryResponse,
+  MoveResult,
   PendingQuestion,
   PendingStep,
   SessionEndingFrame,
@@ -26,6 +28,7 @@ import { LeanScopeLaunch } from './leanscope-launch.service';
 import { AppLauncher } from './app-launcher.service';
 import { runningChoreoOf, syncChoreoUrl } from './app-address';
 import { facetGuidOf } from './facet-guid';
+import { answersOfSteps } from './binding/session-model';
 import { PendingUploads, type UploadState } from './pending-uploads';
 import { readSseFrames } from './sse-parser';
 
@@ -56,6 +59,8 @@ export type SessionState =
  *   step frames update `steps`; after each one, GET …/steps/pending updates `pendingQuestion`
  *   the actors frame updates `actors` (who the personas of the repository are)
  *   submit() → POST …/submit with the answer
+ *   the answers frame updates `values` (what the session holds, by field key)
+ *   moveTo() → POST …/choreo: moves the session to a task of its hub, from any question
  *   parkFile() → a `pending://` ref for a file answer; the bytes follow when the engine asks
  *   setTts()   → POST …/tts: persona turns arrive as `tts_audio` frames (read them with onFrame)
  *   continue() → POST …/continue: releases a transition a choreo without autoTransition parked
@@ -87,6 +92,10 @@ export class LeanScopeSessionService {
   private readonly _actors = signal<ActorRef[]>([]);
   private readonly _choreoStack = signal<readonly ChoreoStackFrame[]>([]);
   private readonly _theme = signal<SessionTheme | null>(null);
+  /** The latest `answers` frame; `null` until one came (an older server sends none). */
+  private readonly _answers = signal<Record<string, unknown> | null>(null);
+  /** Whether the server moves a session on request (`POST …/choreo`); `null` until it was asked. */
+  private readonly _moveSupported = signal<boolean | null>(null);
   private readonly pending = new PendingUploads(this.fetch, (state) =>
     this._uploads.update((all) => ({ ...all, [state.ref]: state })),
   );
@@ -117,6 +126,13 @@ export class LeanScopeSessionService {
    * theme is entered). Never from the page's URL.
    */
   readonly theme = this._theme.asReadonly();
+  /**
+   * What the session holds, by field key: its `answers` frames (agent server 0.210.0, follows
+   * undo). Against an older server: the answers in the session's steps, the latest per key.
+   */
+  readonly values = computed<Record<string, unknown>>(() => this._answers() ?? answersOfSteps(this._steps()));
+  /** The server moves the session on request (`moveTo`); `null` until the first try told. */
+  readonly moveSupported = this._moveSupported.asReadonly();
   /** File answers of this session by `pending://` ref: parked, uploading, done or failed. */
   readonly uploads = computed(() => Object.values(this._uploads()));
   readonly isActive = computed(() =>
@@ -376,11 +392,58 @@ export class LeanScopeSessionService {
     };
   }
 
-  /** Answers the pending question. `answer` matches `pendingQuestion().schema`. */
-  async submit(answer: Record<string, unknown>): Promise<boolean> {
+  /**
+   * Moves the session to a choreo it offers (`POST …/choreo`, agent server 0.211.0): a task of
+   * its hub by ref (`customId`, else guid), or the hub's own ref to leave a task. Works from any
+   * question, and while the session works (it then moves after the turn). The `choreo` frame
+   * tells where it is; this only says whether the move was taken.
+   */
+  async moveTo(choreo: string): Promise<MoveResult> {
+    const session = this._session();
+    if (!session) return { ok: false, unsupported: false, status: 0, message: 'No session runs.' };
+    let res: Response;
+    try {
+      res = await this.fetch(`${session.controllerUrl}/choreo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ choreo }),
+      });
+    } catch (err) {
+      return { ok: false, unsupported: false, status: 0, message: `Could not reach the session: ${messageOf(err)}` };
+    }
+    if (this._session() !== session) return { ok: false, unsupported: false, status: 0, message: 'The session changed.' };
+    if (res.ok) {
+      this._moveSupported.set(true);
+      const body = res.status === 204 ? null : ((await res.json().catch(() => null)) as { applied?: boolean } | null);
+      return { ok: true, applied: body?.applied !== false };
+    }
+    const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } | string } | null;
+    const error = typeof body?.error === 'string' ? { code: body.error } : body?.error;
+    // A server without the route answers "not found" without an error code of the route's own.
+    const unsupported = [404, 405, 501].includes(res.status) && !MOVE_CODES.includes(error?.code ?? '');
+    if (unsupported) this._moveSupported.set(false);
+    else if (error?.code) this._moveSupported.set(true);
+    return {
+      ok: false,
+      unsupported,
+      status: res.status,
+      ...(error?.code ? { code: error.code } : {}),
+      message: (error as { message?: string } | undefined)?.message ?? `The move was not taken (${res.status}).`,
+    };
+  }
+
+  /**
+   * Answers the pending question. `answer` matches `pendingQuestion().schema`. With `expectStep`
+   * (the guid of the question answered), a server from 0.211.0 on refuses the answer when another
+   * question is pending by now (409), so it never lands on a question someone else moved to.
+   */
+  async submit(answer: Record<string, unknown>, options: { expectStep?: string } = {}): Promise<boolean> {
     const res = await this.call('/submit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.expectStep ? { 'X-Expect-Step': options.expectStep } : {}),
+      },
       body: JSON.stringify(answer),
     });
     if (!res) return false;
@@ -428,6 +491,8 @@ export class LeanScopeSessionService {
     this._actors.set([]);
     this._choreoStack.set([]);
     this._theme.set(null);
+    this._answers.set(null);
+    this._moveSupported.set(null);
     this.pending.clear();
   }
 
@@ -503,6 +568,11 @@ export class LeanScopeSessionService {
       case 'theme':
         this.takeTheme(frame.data);
         break;
+      case 'answers': {
+        const values = (frame.data as AnswersFrame | null)?.values;
+        if (values && typeof values === 'object' && !Array.isArray(values)) this._answers.set(values);
+        break;
+      }
       case 'actors': {
         const actors = (frame.data as ActorsFrame | null)?.actors;
         if (Array.isArray(actors)) this._actors.set(actors.filter((a) => a?.guid && a.name));
@@ -655,6 +725,9 @@ export class LeanScopeSessionService {
     this.abort?.abort();
   }
 }
+
+/** The error codes of the move route itself: a 404 with one of them is no missing route. */
+const MOVE_CODES = ['not-offered-by-entry', 'ambiguous-ref', 'precondition-open'];
 
 async function createErrorMessage(res: Response): Promise<string> {
   const detail = await errorText(res);

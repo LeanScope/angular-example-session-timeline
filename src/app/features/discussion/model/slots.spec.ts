@@ -1,5 +1,5 @@
 import type { PendingQuestion, Step } from '../../../leanscope/agent-server.types';
-import { castFromSlots, personaAnswer, personaChoices, slotOf } from './slots';
+import { castFromSlots, personaAnswer, personaChoices } from './slots';
 
 /** One facet behind several slots: only the key tells them apart. */
 const DOCUMENT_FACET = 'f9c9d201-8669-46ce-9fb4-bcbdcbbdeb14';
@@ -34,33 +34,6 @@ const step = (guid: string, line: string, questions: string | null = null, pendi
   questions,
   actions: null,
   pending,
-});
-
-describe('slotOf', () => {
-  it('finds the place by the field key, whatever facet is behind it', () => {
-    expect(slotOf(question({ facetGuid: DOCUMENT_FACET, fieldKeys: ['document'] }))).toEqual({
-      kind: 'zone',
-      zone: 'interview-guide',
-    });
-    expect(slotOf(question({ facetGuid: DOCUMENT_FACET, fieldKeys: ['screener'] }))).toEqual({
-      kind: 'zone',
-      zone: 'screener',
-    });
-    expect(slotOf(question({ fieldKeys: ['participants'] }))).toEqual({ kind: 'cast', role: 'participants' });
-  });
-
-  it('reads the keys from the schema when fieldKeys are empty', () => {
-    expect(slotOf(question({ schema: { properties: { stimuli: { type: 'string' } } } }))).toEqual({
-      kind: 'zone',
-      zone: 'stimulus',
-    });
-  });
-
-  it('knows no place for other keys or forms with several fields', () => {
-    expect(slotOf(question({ fieldKeys: ['message'] }))).toBeNull();
-    expect(slotOf(question({ fieldKeys: ['document', 'screener'] }))).toBeNull();
-    expect(slotOf(null)).toBeNull();
-  });
 });
 
 describe('personaAnswer / personaChoices', () => {

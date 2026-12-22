@@ -13,13 +13,14 @@ import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
 import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
 import { castFromSession } from '../model/cast';
 import { withPortrait } from '../model/portrait-match';
+import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
 import {
   castFromSlots,
   personaAnswer,
   personaChoices,
-  slotOf,
   type CastRole,
 } from '../model/slots';
+import { askedPlaceOf } from './session-areas';
 import { MODERATOR_ROLE, toTranscript } from '../model/transcript-mapper';
 import { initialsOf, type Participant, type Transcript } from '../model/study.model';
 import { StudyStore } from './study.store';
@@ -59,7 +60,15 @@ export class DiscussionService {
   private readonly store = inject(StudyStore);
   private readonly launch = inject(LeanScopeLaunch);
   private readonly agentServerUrl = inject(LEANSCOPE_CONFIG).agentServerUrl;
-  readonly session = createSession(inject(Injector));
+  private readonly injector = inject(Injector);
+  readonly session = createSession(this.injector);
+  /**
+   * The page's binding to this session. Read when first needed, never while this service is
+   * built: the binding reads `session` from here.
+   */
+  private get binding(): LeanScopeSessionBinding {
+    return this.injector.get(LeanScopeSessionBinding);
+  }
   /** A recorded discussion shown instead of a live session (demo or imported file). */
   private readonly recorded = signal<Transcript | null>(null);
   /** Speakers that are not participants, by guid (the moderator). */
@@ -79,14 +88,14 @@ export class DiscussionService {
   private readonly slotCast = computed(() => castFromSlots(this.session.steps()));
   /** The cast slot the session asks for right now, if any. */
   readonly askedCast = computed<CastRole | null>(() => {
-    const place = slotOf(this.session.pendingQuestion());
+    const place = askedPlaceOf(this.binding);
     return place?.kind === 'cast' ? place.role : null;
   });
   /** The session's choreo has input slots this app knows: the cast comes from them. */
   readonly slotted = computed(
     () =>
       this.recorded() === null &&
-      (this.slotCast().slotted || slotOf(this.session.pendingQuestion()) !== null),
+      (this.slotCast().slotted || askedPlaceOf(this.binding) !== null),
   );
   /** The picks on the timeline; follows the answered slots whenever they change. */
   readonly castDraft = linkedSignal<CastDraft>(() => {
@@ -293,14 +302,17 @@ export class DiscussionService {
     this.castDraft.update((d) => ({ ...d, participants: d.participants.filter((p) => p !== guid) }));
   }
 
-  /** Answers the asked cast slot with the picks. */
+  /** Answers the asked cast slot with the picks: the value of its slot in the session binding. */
   async submitCast(role: CastRole): Promise<boolean> {
-    const question = this.session.pendingQuestion();
-    if (!question || this.askedCast() !== role) return false;
+    if (this.askedCast() !== role) return false;
     const draft = this.castDraft();
     const guids = role === 'moderator' ? (draft.moderator ? [draft.moderator] : []) : draft.participants;
     if (guids.length === 0) return false;
-    return this.session.submit(personaAnswer(question, guids));
+    // Shaped as the question wants it (a guid, an entity ref, or a list of them).
+    const outcome = await this.binding
+      .slot(role)
+      .set(guids, (ask) => Object.values(personaAnswer(ask.question, guids))[0]);
+    return outcome === 'taken';
   }
 
   /**

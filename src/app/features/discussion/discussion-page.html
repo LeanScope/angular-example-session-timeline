@@ -18,14 +18,27 @@
 
   <!-- The first level: the discussion, or its analysis. The recording shown is named, and
        closed, in the shell's breadcrumb. -->
-  <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="inHub() && hub.syncing() ? 'true' : null">
-    <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
-      <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
-    </button>
-    <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
-      <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
-    </button>
-  </nav>
+  @if (inHub()) {
+    <!-- In the hub the tabs are areas of the session: marked where it is (or is on its way to),
+         closed while the session offers no way there, and a click sends the session. -->
+    <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
+      <button type="button" lsArea="home" [lsAreaAlso]="['browse', 'play', 'comment']">
+        <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+      </button>
+      <button type="button" lsArea="analysis">
+        <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+      </button>
+    </nav>
+  } @else {
+    <nav class="tabs" aria-label="Ansicht">
+      <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
+        <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+      </button>
+      <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
+        <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+      </button>
+    </nav>
+  }
 
   <div class="top-end">
     <!-- The status light sits in the shell's header; without a shell (embedded) it is here. -->
@@ -117,15 +130,9 @@
     </button>
   </p>
 }
-@if (inHub() && !sessionOver() && hub.stuck(); as stuck) {
+@if (inHub()) {
   <!-- The session did not follow a click: the page is back where the session is, and says so. -->
-  <p class="banner warn" role="alert">
-    <span>{{ stuck.message }}</span>
-    <button ds-button variant="secondary" type="button" (click)="hub.retry()">Nochmal versuchen</button>
-    <button ds-button variant="ghost" size="icon" type="button" aria-label="Hinweis schließen" (click)="hub.dismissStuck()">
-      <ds-icon name="close" />
-    </button>
-  </p>
+  <ls-sync-notice class="banner warn" role="alert" [message]="stuckText" retryLabel="Nochmal versuchen" dismissLabel="Hinweis schließen" />
 }
 @if (notice(); as message) {
   <p class="banner warn" role="status">
@@ -215,15 +222,12 @@
           <app-recording-tiles
             [recordings]="recordings()"
             [error]="recordingsError()"
-            [current]="recordingClosed() ? null : hub.pick()"
-            [busy]="hub.busy() ? hub.pick() : null"
-            [disabled]="hub.busy()"
+            [current]="pick()"
+            [busy]="binding.busy() ? pick() : null"
+            [disabled]="binding.busy()"
             (picked)="pickRecording($event)"
             (retry)="reloadRecordings()"
           />
-        }
-        @if (hub.error(); as error) {
-          <p class="error" role="alert">{{ error }}</p>
         }
       </div>
     } @else {
@@ -231,9 +235,6 @@
          what is on its way and what failed shows here. -->
     @if (hubBusy(); as label) {
       <app-busy-line [label]="label" [floating]="true" />
-    }
-    @if (inHub() && hub.error(); as error) {
-      <p class="hub-error" role="alert">{{ error }}</p>
     }
 
     <!-- Folds away like the sidebars (see .preview-fold); only gone without room for it. -->

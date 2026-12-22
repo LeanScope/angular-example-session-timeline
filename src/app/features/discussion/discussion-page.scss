@@ -334,10 +334,10 @@
   text-align: center;
 }
 
-.hub-error {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--color-danger, inherit);
+// A tab whose area the session does not offer yet (`lsArea`): its title says what is missing.
+.tabs > [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 // Player mode (PlayerService.open): the page covers the window in the dark theme

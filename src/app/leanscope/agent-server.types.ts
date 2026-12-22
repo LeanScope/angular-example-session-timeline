@@ -175,13 +175,45 @@ export interface AnswerSchema {
   [key: string]: unknown;
 }
 
+/** A choreo as the server names it: its scenario guid, and its ref on the URL when it has one. */
+export interface ChoreoRef {
+  scenarioGuid: string;
+  scenarioCustomId?: string;
+}
+
+/** Why an option is not open yet: a precondition, and the answers (field keys) that would meet it. */
+export interface OptionPrecondition {
+  label: string;
+  answerKeys: string[];
+}
+
+/**
+ * One entry of a `oneOf` / `anyOf`. Beyond JSON Schema, the server says what it knows about a
+ * need choice's option: whether it is open (`disabled`, `x-disabledBy`), the form that goes with
+ * it (`inputSchema`, answered as `needInput`), and the choreo it continues into (`x-choreo`).
+ */
+export interface AnswerOption {
+  const?: unknown;
+  title?: string;
+  description?: string;
+  /** Offered, but not open: never submit it (the server refuses it). */
+  disabled?: boolean;
+  /** The option's own form; its answer goes beside the pick, as `needInput`. */
+  inputSchema?: AnswerSchema;
+  /** The choreo the session continues into with this option (agent server 0.210.0). */
+  'x-choreo'?: ChoreoRef;
+  /** The preconditions still open, on a disabled option (agent server 0.210.0). */
+  'x-disabledBy'?: OptionPrecondition[];
+  [key: string]: unknown;
+}
+
 export interface AnswerPropertySchema {
   type?: string | string[];
   title?: string;
   description?: string;
   enum?: unknown[];
-  oneOf?: { const?: unknown; title?: string; [key: string]: unknown }[];
-  anyOf?: { const?: unknown; title?: string; [key: string]: unknown }[];
+  oneOf?: AnswerOption[];
+  anyOf?: AnswerOption[];
   format?: string;
   maxLength?: number;
   default?: unknown;
@@ -223,7 +255,26 @@ export interface PendingQuestion {
   fieldKeys: string[];
   required: string[];
   prefill?: Record<string, unknown>;
+  /** The choreo that asks (agent server 0.210.0); absent on an older server. */
+  choreo?: ChoreoRef;
 }
+
+/**
+ * `answers` frame (agent server 0.210.0): what the session holds, by field key. The whole map
+ * every time, also at connect; an undone answer is gone from it.
+ */
+export interface AnswersFrame {
+  values: Record<string, unknown>;
+}
+
+/**
+ * The answer of `POST …/choreo` (`moveTo`). `applied: false`: the session works on a turn and
+ * moves after it. Refused: `unsupported` when the server has no such route (older than 0.211.0),
+ * else `code` says why (`precondition-open`, `not-offered-by-entry`, `ambiguous-ref`).
+ */
+export type MoveResult =
+  | { ok: true; applied: boolean }
+  | { ok: false; unsupported: boolean; status: number; code?: string; message: string };
 
 /** `gate` frame: the session's start gate. */
 export interface GateFrame {

@@ -43,7 +43,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /** A fake agent server: answers by method + URL and lets the test push SSE frames. */
-function fakeServer() {
+function fakeServer({ move = false }: { move?: boolean } = {}) {
   const encoder = new TextEncoder();
   let events!: ReadableStreamDefaultController<Uint8Array>;
   const stream = new ReadableStream<Uint8Array>({ start: (c) => (events = c) });
@@ -81,6 +81,13 @@ function fakeServer() {
     if (url === `${CONTROLLER}/steps/pending`) return json(pending);
     if (method === 'POST' && url === `${CONTROLLER}/submit`)
       return new Response(null, { status: 204 });
+    if (move && method === 'POST' && url === `${CONTROLLER}/choreo`) {
+      const { choreo } = JSON.parse(String(init?.body)) as { choreo: string };
+      if (choreo === 'play-recording') {
+        return json({ error: { code: 'precondition-open', message: 'no recording picked' } }, 409);
+      }
+      return json({ applied: choreo !== 'later' }, 202);
+    }
     if (method === 'POST' && url === `${CONTROLLER}/speak`) {
       const { stepGuid, requestId } = JSON.parse(String(init?.body)) as { stepGuid: string; requestId?: string };
       if (stepGuid === 'silent') return json({ error: { code: 'voiceless', message: 'no voice' } }, 422);
@@ -472,6 +479,62 @@ describe('LeanScopeSessionService', () => {
       message: 'no credential',
     });
     expect(service.error()).toBeNull();
+    service.stop();
+  });
+
+  it('holds what the session holds: its answers frames, else the answers in its steps', async () => {
+    const { server, service } = setup();
+    await service.start();
+    expect(service.values()).toEqual({});
+
+    // An older server sends no `answers` frame: the human steps say what was answered.
+    server.emit('step', step('h1', JSON.stringify({ kind: 'review', data: { selectedRecording: 'rec-1' } }), 'human'));
+    server.emit('step', step('h2', JSON.stringify({ selectedNeed: 'n1', needInput: { message: 'Warum?' } }), 'human'));
+    await vi.waitFor(() => expect(service.values()).toEqual({ selectedRecording: 'rec-1', selectedNeed: 'n1', message: 'Warum?' }));
+
+    // The frame is the session's own word (it follows undo), and replaces what the steps said.
+    server.emit('answers', { values: { selectedRecording: 'rec-2' } });
+    await vi.waitFor(() => expect(service.values()).toEqual({ selectedRecording: 'rec-2' }));
+    service.stop();
+    expect(service.values()).toEqual({});
+  });
+
+  it('moves the session by the server route, and tells a refusal from a missing route', async () => {
+    const { server, service } = setup(fakeServer({ move: true }));
+    await service.start();
+    expect(service.moveSupported()).toBeNull();
+
+    expect(await service.moveTo('ask-recording')).toEqual({ ok: true, applied: true });
+    expect(await service.moveTo('later')).toEqual({ ok: true, applied: false });
+    const sent = server.calls.find((c) => c.url === `${CONTROLLER}/choreo`);
+    expect(JSON.parse(String(sent?.init?.body))).toEqual({ choreo: 'ask-recording' });
+    expect(service.moveSupported()).toBe(true);
+
+    expect(await service.moveTo('play-recording')).toEqual({
+      ok: false,
+      unsupported: false,
+      status: 409,
+      code: 'precondition-open',
+      message: 'no recording picked',
+    });
+    service.stop();
+  });
+
+  it('learns that an older server has no move route', async () => {
+    const { service } = setup();
+    await service.start();
+    const result = await service.moveTo('ask-recording');
+    expect(result).toMatchObject({ ok: false, unsupported: true, status: 404 });
+    expect(service.moveSupported()).toBe(false);
+    service.stop();
+  });
+
+  it('names the question an answer is for, when asked to', async () => {
+    const { server, service } = setup();
+    await service.start();
+    await service.submit({ back: true }, { expectStep: 'step-9' });
+    const sent = server.calls.find((c) => c.url === `${CONTROLLER}/submit`);
+    expect((sent?.init?.headers as Record<string, string>)['X-Expect-Step']).toBe('step-9');
     service.stop();
   });
 

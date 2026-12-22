@@ -155,24 +155,30 @@ A hub choreo asks "what do you want to do?" and enters each task (an epic) insid
 session: same token, same event stream.
 
 - **`choreo` event** `{ stack: [{ scenarioGuid, scenarioCustomId?, … }] }`: root first, the
-  running choreo last, the whole stack every time, replayed on connect. The app derives its view
-  from the last frame (`features/discussion/state/hub-view.ts`) and writes `choreo=`.
-- **Switching = answering the hub.** The hub's pending question offers its tasks as `oneOf[]`
-  `{ const, title, description, disabled }`, read from the schema every time. A `disabled` option
-  is never submitted. Leaving a task answers its `back` facet. A switch takes 4–6 s, so the app
-  shows the target at once and reconciles on the next `choreo` event.
+  running choreo last, the whole stack every time, replayed on connect. From agent server 0.210.0
+  on it is sent as soon as the stack changes, before the task's own reads.
+- **`answers` event** `{ values: { <fieldKey>: value } }` (0.210.0): what the session holds, the
+  whole map every time, replayed on connect, undo-aware.
+- **The hub's options say where they lead** (0.210.0). The hub's pending question offers its tasks
+  as `oneOf[]` `{ const, title, description, disabled, x-choreo, x-disabledBy }`: `x-choreo`
+  `{ scenarioGuid, scenarioCustomId? }` names the choreo the option enters, `x-disabledBy`
+  `[{ label, answerKeys }]` the preconditions still open. A `disabled` option is never submitted.
+- **The app is bound to the session by one mechanism**, the session binding
+  ([session-binding.md](session-binding.md)): it declares which area of the screen stands for
+  which choreo and which value for which field key
+  (`features/discussion/state/session-areas.ts`), and every control goes through it. The session
+  is the truth: the screen shows where the session is, may run ahead only while it says
+  "Wechselt …", and is back where the session is, with a banner, when the session does not
+  follow. A move made elsewhere (the support widget) moves the screen too. `choreo=` is never
+  written from the screen.
+- **Moving the session.** From agent server 0.211.0 on: `POST {controllerUrl}/choreo`
+  `{ choreo: <ref> }`, from any question and while the session works. Before that, and as the
+  fallback: by answering, i.e. the task's `back` facet, then the hub's option.
 - **Every question a task asks carries `back`**, its first one too: as its `back` facet, or as
   the option of the task's own choice whose form is that facet (🔎 Aufnahme befragen: "Frage
-  stellen" or "Zurück zur Übersicht"). A task that asks without it cannot be left until the user answers, and
-  the app can only report that the session did not follow.
-- **The session is the truth, the screen may run ahead only visibly.** A control that implies a
-  task (a tab, ▶, a recording tile, "×") names one destination (`HubViewState.enter` /
-  `pickVia`); the last one asked for wins. The app walks the session there, one answer per
-  question it asks, and waits while the session works. Meanwhile the control points to the
-  destination, the status says "Wechselt …" and what would answer the session there is disabled.
-  If the session asks something that leads nowhere (5 s), or refuses an answer, the screen is
-  back where the session is and a banner says so, with "Nochmal versuchen". `choreo=` is never
-  written from the screen. A move made elsewhere (the support widget) moves the tab too.
+  stellen" or "Zurück zur Übersicht"). Against a server without the move route, a task that asks
+  without it cannot be left until the user answers, and the app can only report that the session
+  did not follow. With the move route it is still what lets the user leave from the chat.
 - **`theme` event**: the page wears the session's theme (`BrandService`); the support widget
   reads its theme from the session as well.
 

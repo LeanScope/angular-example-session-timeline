@@ -70,16 +70,10 @@ import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-tim
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
 import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
-import { HubViewState, type HubView } from './state/hub-view';
-import { BACK_FIELD, HUB_CHOICE_FIELD, NEED_INPUT_FIELD, RECORDING_FIELD } from './model/hub-choice';
-
-/**
- * The fields the page answers with its own controls (hub choice and its input, recording, back):
- * a widget that stays on the page points to the page for a form asking only for these. Not the
- * analysis' `message` on its own: a director's free-text question uses that key, and only the
- * widget can answer it.
- */
-const PAGE_ANSWERED_FIELDS = [HUB_CHOICE_FIELD, NEED_INPUT_FIELD, RECORDING_FIELD, BACK_FIELD] as const;
+import { LeanScopeSessionBinding, provideSessionBinding } from '../../leanscope/binding/session-binding';
+import { LsArea } from '../../leanscope/ui/area.directive';
+import { LsSyncNotice } from '../../leanscope/ui/sync-notice';
+import { DISCUSSION_BINDING, RECORDING_SLOT, recordingOf, stuckText } from './state/session-areas';
 import { AnalysisState } from './state/analysis';
 import { AnalysisPanel } from './analysis/analysis-panel';
 import { PlayerService } from './player/player.service';
@@ -138,13 +132,16 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     BusyLine,
     CommentPopover,
     AnalysisPanel,
+    LsArea,
+    LsSyncNotice,
   ],
   providers: [
     StudyStore,
     DiscussionService,
     DiscussionUiState,
+    // The page's two-way binding to its session: every session-bound control goes through it.
+    provideSessionBinding(DISCUSSION_BINDING),
     SlotService,
-    HubViewState,
     AnalysisState,
     SpeechQueue,
     PlayerService,
@@ -192,13 +189,33 @@ export class DiscussionPage implements OnInit {
   protected readonly player = inject(PlayerService);
   private readonly injector = inject(Injector);
   private readonly previewFold = viewChild<ElementRef<HTMLElement>>('previewFold');
-  /** What the hub session shows (browse, play, comment, hub), from its `choreo` frames. */
-  protected readonly hub = inject(HubViewState);
+  /**
+   * The binding to the hub session: where it is (its areas: browse, play, comment, analysis, home)
+   * and what it holds (its slots), both ways. The session is the truth; the page shows it.
+   */
+  protected readonly binding = inject(LeanScopeSessionBinding);
+  /** The session's recording (`selectedRecording`). */
+  private readonly recordingSlot = this.binding.slot(RECORDING_SLOT);
+  /** The session's recording as a guid: the one on its way, else the one it holds. */
+  protected readonly pick = computed(() => recordingOf(this.binding));
+  protected readonly stuckText = stuckText;
   /**
    * The page runs an app's hub session: the URL names the app, and the session reported which of
    * its tasks runs (a `choreo` frame came). A choreo running alone sends such frames too.
    */
-  protected readonly inHub = computed(() => !this.isDemo() && !!this.launch.address() && this.hub.view() !== null);
+  protected readonly inHub = computed(
+    () => !this.isDemo() && !!this.launch.address() && this.binding.screenArea() !== null,
+  );
+  /**
+   * The recording the page shows in the hub: the session's. None while the session asks for one
+   * (or is on its way to), so the page is the recordings to pick from; a pick made here shows at
+   * once, while it is on its way to the session.
+   */
+  private readonly hubRecording = computed<string | null>(() => {
+    if (!this.inHub()) return null;
+    const choosing = this.recordingSlot.asked() || this.binding.screenArea() === 'browse';
+    return choosing && !this.recordingSlot.pending() ? null : this.pick();
+  });
   /**
    * How the support widget accompanies the session (`supportMode` on the address). `off`, as for
    * every enduser: it only appears while the session asks something the page has no place for.
@@ -221,7 +238,7 @@ export class DiscussionPage implements OnInit {
    * followed) has not yet said which task runs. No timeline yet: it would show nothing.
    */
   protected readonly appStarting = computed(
-    () => !this.isDemo() && !!this.launch.address() && this.hub.view() === null,
+    () => !this.isDemo() && !!this.launch.address() && this.binding.screenArea() === null,
   );
   /** Why the app's session did not start (an unknown app or choreo, no access, …); null while it may. */
   protected readonly startFailure = computed(() => {
@@ -245,13 +262,11 @@ export class DiscussionPage implements OnInit {
   protected readonly panelMode = computed(
     () => this.hubPanel() || this.appStarting() || !!this.stageWaiting(),
   );
-  /** The user closed the recording with "X": the session's pick stays closed until they pick. */
-  private readonly recordingClosed = signal(false);
   /** What the page waits for in the hub, said where it is rebuilt; `null` when idle. */
   protected readonly hubBusy = computed(() => {
     if (!this.inHub()) return null;
     if (this.loadingRecording()) return 'Aufzeichnung wird geladen …';
-    if (this.hubPanel() && this.hub.busy()) return 'Einen Moment …';
+    if (this.hubPanel() && this.binding.busy()) return 'Einen Moment …';
     return null;
   });
   protected readonly resources = inject(RepositoryResourcesService);
@@ -316,20 +331,16 @@ export class DiscussionPage implements OnInit {
     if (!guid) return null;
     return this.recordings()?.find((r) => r.guid === guid)?.title || this.recordedTitle() || 'Aufzeichnung';
   });
-  /**
-   * The tab the user asked for where no task stands behind it: outside the hub, and "Analyse"
-   * while no recording is picked (the analysis task waits for one).
-   */
+  /** The tab the user asked for outside the hub, where no session stands behind it. */
   private readonly localView = signal<'discussion' | 'analysis'>('discussion');
   /**
-   * The first level of the page: the discussion, or its analysis. In the hub it is where the
-   * session is, or is on its way to (`hub.shown`): the tab follows the session both ways, also
-   * when the support widget moved it.
+   * The first level of the page: the discussion, or its analysis. In the hub it is the area the
+   * screen shows (`binding.screenArea`): where the session is, or is on its way to. The tab
+   * follows the session both ways, also when the support widget moved it.
    */
   protected readonly view = computed<'discussion' | 'analysis'>(() => {
     if (!this.inHub()) return this.localView();
-    if (this.hub.shown() === 'analysis') return 'analysis';
-    return this.localView() === 'analysis' && !this.hub.pick() ? 'analysis' : 'discussion';
+    return this.binding.screenArea() === 'analysis' ? 'analysis' : 'discussion';
   });
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
@@ -411,7 +422,10 @@ export class DiscussionPage implements OnInit {
   });
   protected readonly status = computed<ShellStatus & { title: string | null }>(() => {
     // The session is on its way to where the page already points: said before anything else.
-    if (this.inHub() && this.hub.syncing()) return { state: 'thinking', label: 'Wechselt …', title: null };
+    // (Not while it only works on what it was handed: that is "Arbeitet …", as ever.)
+    if (this.inHub() && this.binding.syncing() && !this.binding.settling()) {
+      return { state: 'thinking', label: 'Wechselt …', title: null };
+    }
     const state = this.state();
     return {
       state,
@@ -466,7 +480,7 @@ export class DiscussionPage implements OnInit {
       !!this.discussion.pendingQuestion() &&
       this.slots.asked()?.kind !== 'cast' &&
       // The hub's own questions (task, recording, back) are answered by the page's controls.
-      !(this.inHub() && this.hub.answersHere()) &&
+      !(this.inHub() && this.binding.understood()) &&
       !this.widget.available,
   );
 
@@ -482,55 +496,32 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
-    // In the hub, the session's recording (picked here, prefilled, or kept from before a
-    // resume) is the one shown. The address never drives which recording that is.
+    // In the hub, the recording shown is the session's (`hubRecording`): loaded when it changes,
+    // taken off the page while the session asks for one. The address never drives which it is.
     effect(() => {
-      const pick = this.hub.pick();
-      // A pick closed with "X" stays closed, also when the session's steps are read again.
-      if (!this.inHub() || !pick || this.recordingClosed()) return;
+      if (!this.inHub()) return;
+      const recording = this.hubRecording();
       untracked(() => {
-        if (pick === this.shownRecording() || pick === this.loadingRecording()) return;
-        console.info(`[hub] showing the session's recording ${pick}`);
-        void this.showRecording(pick);
+        const showing = this.loadingRecording() ?? this.shownRecording() ?? null;
+        if (recording === showing) return;
+        if (!recording) return this.unloadRecording();
+        console.info(`[hub] showing the session's recording ${recording}`);
+        void this.showRecording(recording);
+      });
+    });
+    // In the hub, the player is the play area: open while the screen shows it (▶ here, or
+    // "Abspielen" in the support widget), closed when the session is elsewhere.
+    effect(() => {
+      if (!this.inHub()) return;
+      const playing = this.binding.area('play').active() && this.hasClips();
+      untracked(() => {
+        if (playing && !this.player.open()) this.morph(() => this.player.play());
+        else if (!playing && this.player.open()) this.morph(() => this.player.close());
       });
     });
     inject(DestroyRef).onDestroy(() => {
       shell.status.set(null);
       this.widget.hide();
-    });
-    // A move of the session (asked for here, or made in the support widget) is the tab from then
-    // on: the local wish only counts where no task stands behind the tab.
-    effect(() => {
-      const shown: HubView | null = this.hub.shown();
-      if (shown === null || !this.inHub()) return;
-      untracked(() => this.localView.set(shown === 'analysis' ? 'analysis' : 'discussion'));
-    });
-    // The session asks for a recording (it entered the browse task, e.g. by an answer in the
-    // support widget): the page is the recordings to pick from, not the one picked before. A
-    // pick made here is on its way through browse and stays. Once browse is left, the session
-    // has its recording, and that one shows (the effect above), also after an earlier "×".
-    let browsing = false;
-    effect(() => {
-      const now = this.inHub() && this.hub.running() === 'browse';
-      untracked(() => {
-        if (now && !browsing && !this.hub.wanted()?.recording && (this.shownRecording() || this.loadingRecording())) {
-          console.info('[hub] the session asks for a recording: showing the recordings to pick from');
-          this.recordingClosed.set(true);
-          this.unloadRecording();
-        }
-        if (!now && browsing) this.recordingClosed.set(false);
-        browsing = now;
-      });
-    });
-    // A pick the session did not take is no longer the recording shown: the session's own pick
-    // shows again (the effect above), or the recordings to pick from.
-    effect(() => {
-      const refused = this.hub.stuck()?.wanted.recording;
-      if (!refused) return;
-      untracked(() => {
-        const showing = this.loadingRecording() ?? this.shownRecording();
-        if (showing === refused && !this.hub.pick()) this.unloadRecording();
-      });
     });
     // The session's chat shows in the agent server's support widget, only when the address asks
     // for it (`supportMode`): then one widget for the whole session, whatever the page shows or
@@ -539,7 +530,8 @@ export class DiscussionPage implements OnInit {
       const session = this.discussion.session.session();
       const supportMode = this.supportMode();
       if (supportMode === 'off' || !session?.sessionToken) return this.widget.hide();
-      this.widget.show(session.sessionToken, { supportMode, hostSlots: PAGE_ANSWERED_FIELDS });
+      // The keys the page answers with its own controls: the widget points to the page for them.
+      this.widget.show(session.sessionToken, { supportMode, hostSlots: this.binding.hostSlots() });
     });
     // The parked widget (minimized, or with a quick message) sits next to the place where the
     // current question is answered.
@@ -698,9 +690,8 @@ export class DiscussionPage implements OnInit {
   /** The accent Play button: starts the discussion (playing one back comes back later). */
   protected play(): void {
     if (!this.hasClips()) return this.startDiscussion();
-    // In the hub, ▶ is the play task: the session follows in the background (`/speak` works
-    // in any state, so playback does not wait for it).
-    if (this.inHub()) this.hub.enter('play');
+    // In the hub, ▶ is the play area: the player opens with it (see the constructor).
+    if (this.inHub()) return void this.binding.area('play').enter();
     this.morph(() => this.player.play());
   }
 
@@ -719,12 +710,13 @@ export class DiscussionPage implements OnInit {
       anchor: event.anchor,
     });
     void this.comments.load(clip.guid);
-    if (this.inHub() && !this.player.open()) this.hub.enter('comment');
+    if (this.inHub() && !this.player.open()) void this.binding.area('comment').enter();
   }
 
   protected closePlayer(): void {
     if (!this.player.open()) return;
-    if (this.inHub()) this.hub.enter('hub');
+    // In the hub, closing it leaves the play area: the player closes with it.
+    if (this.inHub() && this.binding.area('play').active()) return void this.binding.area('play').leave();
     this.morph(() => this.player.close());
   }
 
@@ -754,18 +746,13 @@ export class DiscussionPage implements OnInit {
   }
 
   /**
-   * Shows the discussion or its analysis; a player running stops on the way out. In the hub the
-   * tab is the analysis task's control: the session enters it once a recording is picked (its
-   * need waits for one), and leaves it for the hub on the way back to the discussion. The tab
-   * points there at once and says that the session is on its way (`hub.syncing`); if the session
-   * does not follow, it is back where the session is (`hub.stuck`).
+   * Shows the discussion or its analysis outside the hub; a player running stops on the way out.
+   * In the hub the tabs are areas of the session binding (`lsArea`) and need no handler.
    */
   protected show(view: 'discussion' | 'analysis'): void {
+    if (this.inHub()) return;
     if (view !== 'discussion' && this.player.open()) this.closePlayer();
     this.localView.set(view);
-    if (!this.inHub()) return;
-    if (view === 'analysis' && this.hub.pick()) this.hub.enter('analysis');
-    if (view === 'discussion' && this.hub.shown() === 'analysis') this.hub.enter('hub');
   }
 
   /** From the analysis without a recording: to the discussion, where the hub offers the recordings. */
@@ -794,9 +781,7 @@ export class DiscussionPage implements OnInit {
    * connection): nothing answers its picks any more, and starting it over is the way out.
    */
   protected readonly sessionOver = computed(() => {
-    if (!this.inHub()) return false;
-    const state = this.discussion.state();
-    return state === 'ended' || state === 'error';
+    return this.inHub() && this.binding.over();
   });
   protected readonly launcher = inject(AppLauncher);
   private readonly auth = inject(LeanScopeAuthService);
@@ -867,15 +852,13 @@ export class DiscussionPage implements OnInit {
   }
 
   /**
-   * Shows the recording picked. In the hub it answers the browse task too, and the session keeps
-   * the pick (the address does not); elsewhere the URL keeps it.
+   * Shows the recording picked. In the hub it becomes the session's recording (the binding takes
+   * the session to the browse task and hands it over), and shows as the session's; the session
+   * keeps the pick, the address does not. Elsewhere the URL keeps it.
    */
   protected async pickRecording(guid: string): Promise<void> {
     this.pickerOpen.set(false);
-    if (this.inHub()) {
-      this.recordingClosed.set(false);
-      this.hub.pickVia(guid);
-    }
+    if (this.inHub()) return void this.recordingSlot.set(guid);
     if (!(await this.showRecording(guid)) || this.launch.address()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
   }
@@ -885,19 +868,14 @@ export class DiscussionPage implements OnInit {
    * the page is the one for a discussion of its own again.
    */
   protected clearRecording(): void {
+    // In the hub, closing it asks the session for another one: the browse area, where the page
+    // is the recordings to pick from. The session keeps its pick until another is answered.
     if (this.inHub()) {
-      console.info('[hub] recording closed: back to the recordings to pick from');
-      this.recordingClosed.set(true);
+      console.info('[hub] recording closed: to the recordings to pick from');
+      return void this.binding.area('browse').enter();
     }
     this.unloadRecording();
-    // In the hub, closing it leaves play or comment (in the background); the page offers the
-    // recordings again. The session keeps its pick until another is answered. A session that
-    // asks for a recording already is where this page is: nothing to leave.
-    if (this.inHub() && this.hub.running() !== 'browse') this.hub.enter('hub');
-    // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
-    if (!this.launch.address()) {
-      void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
-    }
+    void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
   }
 
   /** Takes the recording shown (or on its way) off the page; the session is not asked. */

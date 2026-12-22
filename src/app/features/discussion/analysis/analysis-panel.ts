@@ -1,10 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { DsButton, DsIcon, DsMarkdown } from '../../../design-system';
-import { HUB_CHOICE_FIELD } from '../model/hub-choice';
+import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
 import { AnalysisState } from '../state/analysis';
-import { DiscussionService } from '../state/discussion.service';
-import { HubViewState } from '../state/hub-view';
+import { QUESTION_SLOT } from '../state/session-areas';
 import { BusyLine } from '../ui/busy-line';
 
 /** Said above the questions when the session says nothing of its own. */
@@ -14,14 +13,14 @@ const INTRO =
 /**
  * The "Analyse" tab: ask questions about the recording picked and read the session's
  * qualitative answers (themes and quotes, no charts). Driven by the hub session's
- * 🔎 Aufnahme befragen task (`AnalysisState`, `HubViewState`, both provided by the page).
+ * 🔎 Aufnahme befragen task (`AnalysisState` and the session binding, both provided by the page).
  */
 @Component({
   selector: 'app-analysis-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, DsButton, DsIcon, DsMarkdown, BusyLine],
   template: `
-    @if (!hub.pick() && hub.running() !== 'analysis') {
+    @if (!analysis.recording() && !inTask()) {
       <!-- No recording known, and the session is not in the task: one is picked first. A session
            that is in the task is asked, whatever the page knows of its recording. -->
       <div class="empty">
@@ -71,10 +70,6 @@ const INTRO =
           </button>
         </div>
       </form>
-
-      @if (hub.error(); as error) {
-        <p class="error" role="alert">{{ error }}</p>
-      }
     }
   `,
   styles: `
@@ -163,16 +158,14 @@ const INTRO =
       color: var(--color-muted);
       font-variant-numeric: tabular-nums;
     }
-    .error {
-      font-size: var(--text-sm);
-      color: var(--color-danger, inherit);
-    }
   `,
 })
 export class AnalysisPanel {
-  protected readonly hub = inject(HubViewState);
+  private readonly binding = inject(LeanScopeSessionBinding);
   protected readonly analysis = inject(AnalysisState);
-  private readonly session = inject(DiscussionService).session;
+  private readonly session = this.binding.session;
+  /** The session runs the analysis task. */
+  protected readonly inTask = computed(() => this.binding.sessionArea() === 'analysis');
 
   /** No recording is picked yet: the page opens its recordings to pick from. */
   readonly pickRecording = output<void>();
@@ -181,13 +174,13 @@ export class AnalysisPanel {
 
   /** The session is on its way into the task (it does not run yet). */
   protected readonly entering = computed(
-    () => (this.hub.running() !== 'analysis' || this.hub.syncing()) && !this.analysis.waiting(),
+    () => (!this.inTask() || (this.binding.syncing() && !this.binding.settling())) && !this.analysis.waiting(),
   );
   /** What the task said when it asked for the first question (its script), else a hint. */
   protected readonly intro = computed(() => {
-    const pending = this.session.pendingQuestion();
-    const own = this.hub.ask() && !pending?.schema?.properties?.[HUB_CHOICE_FIELD] ? pending?.question?.trim() : '';
-    return own || INTRO;
+    // Only what it said with a form of its own: a choice's line is about the choice.
+    const ask = this.binding.slot(QUESTION_SLOT).ask();
+    return (ask?.via === 'field' ? ask.question.question?.trim() : '') || INTRO;
   });
 
   protected canSend(): boolean {
