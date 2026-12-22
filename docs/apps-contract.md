@@ -161,6 +161,18 @@ session: same token, same event stream.
   `{ const, title, description, disabled }`, read from the schema every time. A `disabled` option
   is never submitted. Leaving a task answers its `back` facet. A switch takes 4–6 s, so the app
   shows the target at once and reconciles on the next `choreo` event.
+- **Every question a task asks carries `back`**, its first one too: as its `back` facet, or as
+  the option of the task's own choice whose form is that facet (🔎 Aufnahme befragen: "Frage
+  stellen" or "Zurück zur Übersicht"). A task that asks without it cannot be left until the user answers, and
+  the app can only report that the session did not follow.
+- **The session is the truth, the screen may run ahead only visibly.** A control that implies a
+  task (a tab, ▶, a recording tile, "×") names one destination (`HubViewState.enter` /
+  `pickVia`); the last one asked for wins. The app walks the session there, one answer per
+  question it asks, and waits while the session works. Meanwhile the control points to the
+  destination, the status says "Wechselt …" and what would answer the session there is disabled.
+  If the session asks something that leads nowhere (5 s), or refuses an answer, the screen is
+  back where the session is and a banner says so, with "Nochmal versuchen". `choreo=` is never
+  written from the screen. A move made elsewhere (the support widget) moves the tab too.
 - **`theme` event**: the page wears the session's theme (`BrandService`); the support widget
   reads its theme from the session as well.
 

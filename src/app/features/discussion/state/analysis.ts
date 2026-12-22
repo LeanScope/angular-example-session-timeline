@@ -70,8 +70,8 @@ export class AnalysisState {
   });
   /** A question is on its way, or its answer is. */
   readonly waiting = computed(() => !!this.hub.submitting() || this.turns().at(-1)?.answer === null);
-  /** A question can be asked now: the task takes one and nothing is on its way. */
-  readonly canAsk = computed(() => !!this.hub.ask() && !this.waiting());
+  /** A question can be asked now: the task takes one, and nothing (no move either) is on its way. */
+  readonly canAsk = computed(() => !!this.hub.ask() && !this.waiting() && !this.hub.syncing());
   /** The longest question the task takes (its schema's `maxLength`), else 200. */
   readonly maxLength = computed(() => {
     const max = this.hub.ask()?.maxLength ?? 200;

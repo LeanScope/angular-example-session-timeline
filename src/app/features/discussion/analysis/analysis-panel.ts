@@ -21,7 +21,9 @@ const INTRO =
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, DsButton, DsIcon, DsMarkdown, BusyLine],
   template: `
-    @if (!hub.pick()) {
+    @if (!hub.pick() && hub.running() !== 'analysis') {
+      <!-- No recording known, and the session is not in the task: one is picked first. A session
+           that is in the task is asked, whatever the page knows of its recording. -->
       <div class="empty">
         <ds-icon name="chart" />
         <p>Wähle zuerst eine Aufnahme, dann kannst du ihr Fragen stellen.</p>
@@ -178,7 +180,9 @@ export class AnalysisPanel {
   protected readonly question = new FormControl('', { nonNullable: true, validators: [Validators.required] });
 
   /** The session is on its way into the task (it does not run yet). */
-  protected readonly entering = computed(() => this.hub.running() !== 'analysis' && !this.analysis.waiting());
+  protected readonly entering = computed(
+    () => (this.hub.running() !== 'analysis' || this.hub.syncing()) && !this.analysis.waiting(),
+  );
   /** What the task said when it asked for the first question (its script), else a hint. */
   protected readonly intro = computed(() => {
     const pending = this.session.pendingQuestion();

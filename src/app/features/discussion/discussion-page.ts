@@ -316,8 +316,21 @@ export class DiscussionPage implements OnInit {
     if (!guid) return null;
     return this.recordings()?.find((r) => r.guid === guid)?.title || this.recordedTitle() || 'Aufzeichnung';
   });
-  /** The first level of the page: the discussion, or its analysis. */
-  protected readonly view = signal<'discussion' | 'analysis'>('discussion');
+  /**
+   * The tab the user asked for where no task stands behind it: outside the hub, and "Analyse"
+   * while no recording is picked (the analysis task waits for one).
+   */
+  private readonly localView = signal<'discussion' | 'analysis'>('discussion');
+  /**
+   * The first level of the page: the discussion, or its analysis. In the hub it is where the
+   * session is, or is on its way to (`hub.shown`): the tab follows the session both ways, also
+   * when the support widget moved it.
+   */
+  protected readonly view = computed<'discussion' | 'analysis'>(() => {
+    if (!this.inHub()) return this.localView();
+    if (this.hub.shown() === 'analysis') return 'analysis';
+    return this.localView() === 'analysis' && !this.hub.pick() ? 'analysis' : 'discussion';
+  });
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
@@ -391,10 +404,14 @@ export class DiscussionPage implements OnInit {
   private readonly state = computed<DsStatusState>(() => {
     if (this.recorded()) return 'demo';
     if (this.discussion.state() === 'error') return 'error';
-    if (this.discussion.running()) return 'thinking';
+    // At work only while it is: a session that asks waits for the user.
+    if (this.discussion.running() && this.discussion.state() !== 'asking') return 'thinking';
+    if (this.inHub()) return 'ready';
     return this.study().guide || this.transcript().clips.length ? 'ready' : 'idle';
   });
   protected readonly status = computed<ShellStatus & { title: string | null }>(() => {
+    // The session is on its way to where the page already points: said before anything else.
+    if (this.inHub() && this.hub.syncing()) return { state: 'thinking', label: 'Wechselt …', title: null };
     const state = this.state();
     return {
       state,
@@ -481,15 +498,39 @@ export class DiscussionPage implements OnInit {
       shell.status.set(null);
       this.widget.hide();
     });
-    // The session entering the analysis (resumed in it, or asked for it) shows its tab. Only on
-    // the way in: the user may look at the discussion while the task still runs.
-    let lastView: HubView | null = null;
+    // A move of the session (asked for here, or made in the support widget) is the tab from then
+    // on: the local wish only counts where no task stands behind the tab.
     effect(() => {
-      const view = this.hub.view();
-      if (view === 'analysis' && lastView !== 'analysis' && this.inHub()) {
-        untracked(() => this.view.set('analysis'));
-      }
-      lastView = view;
+      const shown: HubView | null = this.hub.shown();
+      if (shown === null || !this.inHub()) return;
+      untracked(() => this.localView.set(shown === 'analysis' ? 'analysis' : 'discussion'));
+    });
+    // The session asks for a recording (it entered the browse task, e.g. by an answer in the
+    // support widget): the page is the recordings to pick from, not the one picked before. A
+    // pick made here is on its way through browse and stays. Once browse is left, the session
+    // has its recording, and that one shows (the effect above), also after an earlier "×".
+    let browsing = false;
+    effect(() => {
+      const now = this.inHub() && this.hub.running() === 'browse';
+      untracked(() => {
+        if (now && !browsing && !this.hub.wanted()?.recording && (this.shownRecording() || this.loadingRecording())) {
+          console.info('[hub] the session asks for a recording: showing the recordings to pick from');
+          this.recordingClosed.set(true);
+          this.unloadRecording();
+        }
+        if (!now && browsing) this.recordingClosed.set(false);
+        browsing = now;
+      });
+    });
+    // A pick the session did not take is no longer the recording shown: the session's own pick
+    // shows again (the effect above), or the recordings to pick from.
+    effect(() => {
+      const refused = this.hub.stuck()?.wanted.recording;
+      if (!refused) return;
+      untracked(() => {
+        const showing = this.loadingRecording() ?? this.shownRecording();
+        if (showing === refused && !this.hub.pick()) this.unloadRecording();
+      });
     });
     // The session's chat shows in the agent server's support widget, only when the address asks
     // for it (`supportMode`): then one widget for the whole session, whatever the page shows or
@@ -715,14 +756,16 @@ export class DiscussionPage implements OnInit {
   /**
    * Shows the discussion or its analysis; a player running stops on the way out. In the hub the
    * tab is the analysis task's control: the session enters it once a recording is picked (its
-   * need waits for one), and leaves it for the hub on the way back to the discussion.
+   * need waits for one), and leaves it for the hub on the way back to the discussion. The tab
+   * points there at once and says that the session is on its way (`hub.syncing`); if the session
+   * does not follow, it is back where the session is (`hub.stuck`).
    */
   protected show(view: 'discussion' | 'analysis'): void {
     if (view !== 'discussion' && this.player.open()) this.closePlayer();
-    this.view.set(view);
+    this.localView.set(view);
     if (!this.inHub()) return;
     if (view === 'analysis' && this.hub.pick()) this.hub.enter('analysis');
-    if (view === 'discussion' && this.hub.view() === 'analysis') this.hub.enter('hub');
+    if (view === 'discussion' && this.hub.shown() === 'analysis') this.hub.enter('hub');
   }
 
   /** From the analysis without a recording: to the discussion, where the hub offers the recordings. */
@@ -831,7 +874,7 @@ export class DiscussionPage implements OnInit {
     this.pickerOpen.set(false);
     if (this.inHub()) {
       this.recordingClosed.set(false);
-      void this.hub.pickVia(guid);
+      this.hub.pickVia(guid);
     }
     if (!(await this.showRecording(guid)) || this.launch.address()) return;
     void this.router.navigate([], { queryParams: { recording: guid }, queryParamsHandling: 'merge' });
@@ -846,6 +889,19 @@ export class DiscussionPage implements OnInit {
       console.info('[hub] recording closed: back to the recordings to pick from');
       this.recordingClosed.set(true);
     }
+    this.unloadRecording();
+    // In the hub, closing it leaves play or comment (in the background); the page offers the
+    // recordings again. The session keeps its pick until another is answered. A session that
+    // asks for a recording already is where this page is: nothing to leave.
+    if (this.inHub() && this.hub.running() !== 'browse') this.hub.enter('hub');
+    // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
+    if (!this.launch.address()) {
+      void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
+    }
+  }
+
+  /** Takes the recording shown (or on its way) off the page; the session is not asked. */
+  private unloadRecording(): void {
     this.opening += 1;
     this.recording += 1;
     this.loadingRecording.set(null);
@@ -857,13 +913,6 @@ export class DiscussionPage implements OnInit {
     this.recordedTitle.set(null);
     this.discussion.clearRecorded();
     this.store.load(EMPTY_STUDY);
-    // In the hub, closing it leaves play or comment (in the background); the page offers the
-    // recordings again. The session keeps its pick until another is answered.
-    if (this.inHub()) this.hub.enter('hub');
-    // The app's address belongs to the session (`choreo=` follows it): left alone in the hub.
-    if (!this.launch.address()) {
-      void this.router.navigate([], { queryParams: { recording: null }, queryParamsHandling: 'merge' });
-    }
   }
 
   /**

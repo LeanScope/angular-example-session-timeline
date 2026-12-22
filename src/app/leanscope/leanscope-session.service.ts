@@ -543,7 +543,8 @@ export class LeanScopeSessionService {
     } else if (was !== now) {
       console.info(`[choreo] switched ${was} → ${now} (stack depth ${stack.length})`);
     }
-    syncChoreoUrl(stack);
+    // The address the app knows follows the address bar, so a launch from here names this choreo.
+    if (syncChoreoUrl(stack)) this.launch.locate(window.location.search);
   }
 
   /** A theme snapshot, from `GET …/theme` or a `theme` frame. */

@@ -1,5 +1,31 @@
 # Release notes
 
+## 0.21.0 — 2026-12-22
+
+**Screen and session stay in step.**
+
+- A click that implies a task (the tabs "Diskussion" / "Analyse", ▶, a recording tile, "×") names
+  one destination for the session; the last click wins. The session is walked there one answer at
+  a time, and waits while the session works, without a time limit.
+- While the session is on its way, the tab points to the destination, the status says
+  "Wechselt …", and the tiles and the analysis form take no input.
+- When the session does not follow (it asks something that offers no way there, or refuses an
+  answer), the screen goes back to where the session is and a banner says so, with
+  "Nochmal versuchen". Before, the move was dropped after 45 s with a console line only, and the
+  screen stayed on a task the session was not in.
+- The tab follows the session both ways now, also when an answer in the support widget moved it.
+- When the session asks for a recording (the browse task, also entered from the support widget),
+  the page shows the recordings to pick from instead of the one picked before; the recording the
+  session then takes is the one shown. Closing a recording while the session already asks for
+  one no longer reports a failed move.
+- The "Analyse" tab shows its question form whenever the session is in the analysis, whatever
+  the page knows about the recording.
+- The status says "Arbeitet …" only while the session works, no longer while it waits for the user.
+- A launch from the page names the choreo the session runs now, not the one the page was opened with.
+- `docs/apps-contract.md` §5: every question a task asks carries `back`. 🔎 Aufnahme befragen
+  (repository 2449) now offers "Frage stellen" or "Zurück zur Übersicht" from its first question
+  on, so the analysis can be left before anything was asked.
+
 ## 0.20.4 — 2026-12-21
 
 **The app brings its Config (agent server 0.209.0).**

@@ -37,6 +37,46 @@ export const HUB_TASKS: Readonly<Record<string, Exclude<HubView, 'hub'>>> = {
 
 /** How long an optimistic switch waits for its `choreo` frame (a switch takes 4–6 s). */
 export const SWITCH_TIMEOUT_MS = 15_000;
+/**
+ * How long a destination waits while the session asks something that offers no way towards it.
+ * Short: what the session asks is the server's word, so waiting longer changes nothing.
+ */
+export const STUCK_TIMEOUT_MS = 5_000;
+/** The most answers one destination may cost (back, a bare way back, the hub's option, the pick). */
+export const MAX_ANSWERS = 6;
+
+/**
+ * Where the page wants the session to be: a task (or the hub), or a recording to be picked (then
+ * `view` is `browse`, the task that takes it). One at a time: the last one asked for wins.
+ */
+export interface HubDestination {
+  readonly view: HubView;
+  readonly recording?: string;
+}
+
+/** A destination the session did not get to: what to tell the user, and what to try again. */
+export interface HubStuck {
+  readonly message: string;
+  readonly wanted: HubDestination;
+}
+
+/** How a view reads in a sentence ("Die Sitzung ist noch in …"). */
+const VIEW_PLACE: Readonly<Record<HubView, string>> = {
+  hub: 'der Übersicht',
+  browse: 'der Aufnahmewahl',
+  play: 'der Wiedergabe',
+  comment: 'den Kommentaren',
+  analysis: 'der Analyse',
+};
+
+/** What the walk does next for a destination. */
+type Walk =
+  | { kind: 'arrived' }
+  /** A switch is on its way, or the session works: nothing to send, nothing wrong. */
+  | { kind: 'wait' }
+  | { kind: 'answer'; send: () => Promise<boolean> }
+  /** The session asks, and nothing it asks leads towards the destination. */
+  | { kind: 'blocked' };
 
 /**
  * The view a session's choreo stack stands for: the last frame's task, `hub` when the root runs
@@ -64,6 +104,11 @@ export function viewOf(stack: readonly ChoreoStackFrame[]): HubView | null {
  * Switching is answering the session: `choose()` answers the hub's question, `back()` the task's
  * `back` facet. Nothing else moves the session from one task to another.
  *
+ * The page's controls never answer directly: they name a destination (`enter`, `pickVia`), and
+ * the session is walked there one answer per question it asks. There is one destination at a
+ * time, the last one asked for; while it is on its way the page says so (`syncing`, `shown`),
+ * and when the session does not get there, `stuck` says where it still is. Never dropped silently.
+ *
  * Provided by the page that shows the session.
  */
 @Injectable()
@@ -74,7 +119,6 @@ export class HubViewState {
    */
   private readonly session: LeanScopeSessionService = inject(DiscussionService).session;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private queueTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The switch asked for; the next `choreo` frame resets it. */
   private readonly pending = linkedSignal<readonly ChoreoStackFrame[], HubView | null>({
@@ -112,23 +156,29 @@ export class HubViewState {
   readonly pick = computed(
     () => this.picked() || this.recordingAsked() || keptRecordingOf(this.session.steps()) || null,
   );
-  /**
-   * A recording picked in the hub, waiting for the browse task to ask for it (`pickVia`).
-   * Submitted as soon as it asks; given up when it does not ask in time.
-   */
-  private readonly queued = signal<string | null>(null);
-  /**
-   * Where the app moves the session in the background (`enter`): the task a control stands
-   * for (▶ = play), or the hub. Walked one answer at a time; dropped once it runs, or in time.
-   */
-  private readonly target = signal<HubView | null>(null);
-  private targetTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the page wants the session (`enter`, `pickVia`); `null` once it is there, or given up. */
+  private readonly _wanted = signal<HubDestination | null>(null);
+  readonly wanted = this._wanted.asReadonly();
+  /** The session is on its way to where the page already points: say so, and take no answers. */
+  readonly syncing = computed(() => this._wanted() !== null);
+  /** What the page shows: where the session is wanted, else `view`. */
+  readonly shown = computed<HubView | null>(() => (this.view() === null ? null : this._wanted()?.view ?? this.view()));
+  /** The session's pick before the one on its way, to go back to when that one is not taken. */
+  private pickBefore: string | null = null;
+  /** The answers the destination on its way has cost so far. */
+  private answers = 0;
+  /** The destination the session did not get to; the next `choreo` frame, or a new one, clears it. */
+  private readonly _stuck = linkedSignal<readonly ChoreoStackFrame[], HubStuck | null>({
+    source: this.session.choreoStack,
+    computation: () => null,
+  });
+  readonly stuck = this._stuck.asReadonly();
   /** A recording can be picked now: browse asks for one, the hub offers browse, or a task can be left. */
   readonly canPick = computed(
     () => this.recordingAsked() !== undefined || !!this.browseOption() || this.canGoBack(),
   );
-  /** Something is on its way: an answer, a switch, or a pick waiting for browse to ask. */
-  readonly busy = computed(() => !!this._submitting() || this.switching() || !!this.queued());
+  /** Something is on its way: an answer, a switch, or a destination the session walks to. */
+  readonly busy = computed(() => !!this._submitting() || this.switching() || this.syncing());
   /** The analysis takes a question about the recording now; `null` while it does not. */
   readonly ask = computed(() => questionAskOf(this.session.pendingQuestion(), this.inTaskChoice()));
   /** The pending question is one this app answers itself (hub choice, recording, back, a question). */
@@ -143,54 +193,73 @@ export class HubViewState {
   readonly error = this._error.asReadonly();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      clearTimeout(this.timer);
-      clearTimeout(this.queueTimer);
-      clearTimeout(this.targetTimer);
-    });
-    // `enter`: one answer per question the session asks, until the target task runs. A pick on
-    // its way goes first.
-    effect(() => {
-      const target = this.target();
-      if (!target || this._submitting() || this.queued()) return;
-      if (this.running() === target) {
-        untracked(() => this.dropTarget());
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    // The walk: one answer per question the session asks, until it is where the page wants it.
+    // While the session asks something that leads nowhere, the destination is given up in time.
+    effect((onCleanup) => {
+      const wanted = this._wanted();
+      if (!wanted || this._submitting() || this.stepping()) return;
+      if (this.sessionOver()) {
+        // Nothing answers any more: the page says so itself and offers to start over.
+        untracked(() => this.drop(wanted));
         return;
       }
-      const option = target === 'hub' ? undefined : this.optionFor(target);
-      const leave = !option && this.running() !== 'hub' && this.canGoBack();
-      if (!option && !leave) return;
+      const walk = this.walkTo(wanted);
+      if (walk.kind === 'wait') return;
+      if (walk.kind === 'arrived') {
+        untracked(() => this.clearWanted());
+        return;
+      }
+      if (walk.kind === 'blocked') {
+        const timer = setTimeout(() => this.giveUp(wanted), STUCK_TIMEOUT_MS);
+        onCleanup(() => clearTimeout(timer));
+        return;
+      }
       untracked(() => {
-        void (option ? this.choose(option) : this.back()).then((taken) => {
-          if (!taken && this.target() === target) this.dropTarget();
-        });
+        if (++this.answers > MAX_ANSWERS) return this.giveUp(wanted);
+        // The walk goes on only once this answer's outcome is dealt with.
+        this.stepping.set(true);
+        void walk
+          .send()
+          .then((taken) => {
+            if (this._wanted() !== wanted) return;
+            if (!taken) this.giveUp(wanted, this._error());
+            // The pick is the last answer of its walk: the session has it now.
+            else if (wanted.recording && this.sentPick === wanted) this.clearWanted();
+          })
+          .finally(() => this.stepping.set(false));
       });
     });
-    // A pick made anywhere in the hub walks the session to the browse task, one answer per
-    // question it asks: `back` out of a running task, the hub's browse option, then the pick.
-    effect(() => {
-      const guid = this.queued();
-      if (!guid || this._submitting()) return;
-      const asked = this.recordingAsked() !== undefined;
-      const browse = asked ? undefined : this.browseOption();
-      const back = !asked && !browse && this.canGoBack();
-      if (!asked && !browse && !back) return;
-      untracked(() => {
-        if (asked) {
-          this.queued.set(null);
-          clearTimeout(this.queueTimer);
-          void this.pickRecording(guid);
-          return;
-        }
-        const step = browse ? this.choose(browse) : this.back();
-        void step.then((taken) => {
-          if (taken || this.queued() !== guid) return;
-          this.queued.set(null);
-          clearTimeout(this.queueTimer);
-          this.picked.set(null);
-        });
-      });
-    });
+  }
+
+  /** An answer of the walk is out, and what follows from it is not settled yet. */
+  private readonly stepping = signal(false);
+  /** The destination whose recording went to the session (its walk ends when that is taken). */
+  private sentPick: HubDestination | null = null;
+
+  /** The next thing to do for `wanted`, from what the session runs and asks right now. */
+  private walkTo(wanted: HubDestination): Walk {
+    const asking = this.session.state() === 'asking';
+    if (wanted.recording) {
+      const guid = wanted.recording;
+      if (this.recordingAsked() !== undefined) {
+        return {
+          kind: 'answer',
+          send: () => {
+            this.sentPick = wanted;
+            return this.pickRecording(guid);
+          },
+        };
+      }
+      const browse = this.browseOption();
+      if (browse) return { kind: 'answer', send: () => this.choose(browse) };
+    } else {
+      if (this.running() === wanted.view) return this.switching() ? { kind: 'wait' } : { kind: 'arrived' };
+      const option = wanted.view === 'hub' ? undefined : this.optionFor(wanted.view);
+      if (option) return { kind: 'answer', send: () => this.choose(option) };
+    }
+    if (this.running() !== 'hub' && this.canGoBack()) return { kind: 'answer', send: () => this.back() };
+    return asking ? { kind: 'blocked' } : { kind: 'wait' };
   }
 
   /** The hub's enabled option that leads to the browse task, if it asks now. */
@@ -204,77 +273,94 @@ export class HubViewState {
   }
 
   /**
-   * Moves the session to `view` in the background, the way the app's controls imply it (▶ is
-   * play): leaves a running task, then picks the hub's option. Nothing waits for it; given up
-   * when the session does not get there in time.
+   * Makes `view` the session's destination, the way the app's controls imply it (▶ is play, the
+   * "Analyse" tab is the analysis): the session leaves a running task, then takes the hub's
+   * option. It replaces a destination still on its way. `syncing` while it lasts, `stuck` when
+   * the session does not get there.
    */
   enter(view: HubView): void {
-    if (this.running() === view && !this.target()) return;
-    this.target.set(view);
-    clearTimeout(this.targetTimer);
-    this.targetTimer = setTimeout(() => {
-      if (this.target() !== view) return;
-      console.info(`[hub] the session did not get to ${view} in time: left where it is`);
-      this.dropTarget();
-    }, SWITCH_TIMEOUT_MS * 3);
-  }
-
-  private dropTarget(): void {
-    this.target.set(null);
-    clearTimeout(this.targetTimer);
+    if (this.running() === view && !this._wanted() && !this.switching()) return;
+    this.head({ view });
   }
 
   /**
-   * Makes `guid` the session's recording from wherever the session is: answers browse right
-   * away when it asks, else enters browse through the hub and answers it there. The pick counts
-   * at once (`pick`); false when no way leads to browse now.
+   * Makes `guid` the session's recording from wherever the session is: answers browse when it
+   * asks, else leaves a running task and enters browse through the hub first. The pick counts at
+   * once (`pick`); false when the session is over.
    */
-  async pickVia(guid: string): Promise<boolean> {
-    if (this.recordingAsked() !== undefined) return this.pickRecording(guid);
+  pickVia(guid: string): boolean {
     // A session that is over takes no pick any more: the page offers to start it over.
-    if (this._submitting() || this.sessionOver()) return false;
-    this.dropTarget();
-    const before = this.picked();
-    this.picked.set(guid);
-    this.queued.set(guid);
-    this.armQueueTimer(guid, before);
+    if (this.sessionOver()) return false;
+    this.head({ view: 'browse', recording: guid });
     return true;
+  }
+
+  /** Tries the destination the session did not get to once more. */
+  retry(): void {
+    const stuck = this._stuck();
+    if (stuck && !this.sessionOver()) this.head(stuck.wanted);
+  }
+
+  /** The user has read why the session is not where they wanted it. */
+  dismissStuck(): void {
+    this._stuck.set(null);
+  }
+
+  /** Replaces the destination: the last one asked for wins. */
+  private head(wanted: HubDestination): void {
+    const before = this._wanted();
+    // A pick still on its way is taken back; the session's own pick counts again.
+    if (before?.recording) this.picked.set(this.pickBefore);
+    if (wanted.recording) {
+      this.pickBefore = this.picked();
+      this.picked.set(wanted.recording);
+    }
+    this.answers = 0;
+    this._stuck.set(null);
+    this._error.set(null);
+    this._wanted.set(wanted);
+  }
+
+  private clearWanted(): void {
+    this._wanted.set(null);
+    this.answers = 0;
+  }
+
+  /** Lets `wanted` go without a word (the session is over): the page shows what runs again. */
+  private drop(wanted: HubDestination): void {
+    if (this._wanted() !== wanted) return;
+    if (wanted.recording && this.sentPick !== wanted) this.picked.set(this.pickBefore);
+    this.pending.set(null);
+    this.clearWanted();
+    console.warn(`[hub] the session is over (${this.session.state()}): it did not get to ${describe(wanted)}`);
+  }
+
+  /** The session did not get to `wanted`: back to what runs, and say so. */
+  private giveUp(wanted: HubDestination, why?: string | null): void {
+    if (this._wanted() !== wanted) return;
+    if (wanted.recording) this.picked.set(this.pickBefore);
+    this.pending.set(null);
+    this.clearWanted();
+    const running = this.running();
+    const question = this.session.pendingQuestion();
+    console.warn(
+      `[hub] the session did not get to ${describe(wanted)}: ${running} runs and asks ` +
+        `${question ? `${question.guid} (${question.fieldKeys.join(', ')})` : 'nothing'}` +
+        `${why ? ` (${why})` : ''}`,
+    );
+    const where = running ? `Die Sitzung ist noch in ${VIEW_PLACE[running]}` : 'Die Sitzung ist nicht gefolgt';
+    this._stuck.set({
+      wanted,
+      message: wanted.recording
+        ? `${where} und hat die gewählte Aufnahme nicht übernommen.`
+        : `${where} und hat den Wechsel nicht übernommen.`,
+    });
   }
 
   /** The session is over (ended, or lost its connection): nothing answers it any more. */
   private sessionOver(): boolean {
     const state = this.session.state();
     return state === 'ended' || state === 'error';
-  }
-
-  /**
-   * Gives a queued pick up when the session does not get to browse in time. While the session
-   * is still at work (an analysis answer can take a minute), the pick keeps waiting; when the
-   * session is over, it is dropped quietly (the page says so and offers a restart).
-   */
-  private armQueueTimer(guid: string, before: string | null): void {
-    clearTimeout(this.queueTimer);
-    this.queueTimer = setTimeout(() => {
-      if (this.queued() !== guid) return;
-      const state = this.session.state();
-      if (state === 'working' || state === 'connecting' || state === 'waiting') {
-        console.info(`[hub] the session is still at work (${state}): the pick of ${guid} keeps waiting`);
-        this.armQueueTimer(guid, before);
-        return;
-      }
-      this.queued.set(null);
-      this.picked.set(before);
-      if (this.sessionOver()) {
-        console.warn(`[hub] the session is over (${state}): the pick of ${guid} was not taken`);
-        return;
-      }
-      const question = this.session.pendingQuestion();
-      console.warn(
-        `[hub] the pick of ${guid} found no way to browse: ${this.running()} runs and asks ` +
-          `${question ? `${question.guid} (${question.fieldKeys.join(', ')})` : 'nothing'}`,
-      );
-      this._error.set('Die Sitzung hat die gewählte Aufnahme nicht übernommen. Bitte noch einmal wählen.');
-    }, SWITCH_TIMEOUT_MS * 3);
   }
 
   /**
@@ -350,4 +436,8 @@ export class HubViewState {
       }
     }, SWITCH_TIMEOUT_MS);
   }
+}
+
+function describe(wanted: HubDestination): string {
+  return wanted.recording ? `the pick of ${wanted.recording}` : wanted.view;
 }

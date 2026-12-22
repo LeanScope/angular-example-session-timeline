@@ -18,7 +18,7 @@
 
   <!-- The first level: the discussion, or its analysis. The recording shown is named, and
        closed, in the shell's breadcrumb. -->
-  <nav class="tabs" aria-label="Ansicht">
+  <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="inHub() && hub.syncing() ? 'true' : null">
     <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
       <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
     </button>
@@ -114,6 +114,16 @@
       } @else {
         Sitzung neu starten
       }
+    </button>
+  </p>
+}
+@if (inHub() && !sessionOver() && hub.stuck(); as stuck) {
+  <!-- The session did not follow a click: the page is back where the session is, and says so. -->
+  <p class="banner warn" role="alert">
+    <span>{{ stuck.message }}</span>
+    <button ds-button variant="secondary" type="button" (click)="hub.retry()">Nochmal versuchen</button>
+    <button ds-button variant="ghost" size="icon" type="button" aria-label="Hinweis schließen" (click)="hub.dismissStuck()">
+      <ds-icon name="close" />
     </button>
   </p>
 }
