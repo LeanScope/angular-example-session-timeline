@@ -70,7 +70,7 @@ describe('the recordings app on its session binding', () => {
       'pick-recording': 'browse',
       'play-recording': 'play',
       'comment-recording': 'comment',
-      'ask-recording': 'analysis',
+      'analyze-recording': 'analysis',
     };
     for (const [customId, area] of Object.entries(areas)) {
       stack.set([HUB, { scenarioGuid: `g-${customId}`, scenarioCustomId: customId }]);

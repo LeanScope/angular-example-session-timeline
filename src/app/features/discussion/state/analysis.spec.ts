@@ -93,7 +93,7 @@ describe('AnalysisState', () => {
     });
 
   beforeEach(() => {
-    stack.set([{ scenarioGuid: 'hub', scenarioCustomId: 'main' }, { scenarioGuid: 'ask', scenarioCustomId: 'ask-recording' }]);
+    stack.set([{ scenarioGuid: 'hub', scenarioCustomId: 'main' }, { scenarioGuid: 'ask', scenarioCustomId: 'analyze-recording' }]);
     pendingQuestion.set(messageAsk);
     state.set('asking');
     values.set({ selectedRecording: 'rec-1' });

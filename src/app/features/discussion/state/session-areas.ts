@@ -31,7 +31,7 @@ export const DISCUSSION_BINDING: SessionBindingConfig = {
   areas: {
     // `legacyTitle`: DEPRECATED, for an agent server older than 0.210.0, which names no choreo on
     // the hub's options. `analysis` comes first: its need speaks of the "gewählte" recording too.
-    analysis: { choreo: 'ask-recording', legacyTitle: /befrag|frage|analys/i },
+    analysis: { choreo: 'analyze-recording', legacyTitle: /befrag|frage|analys/i },
     play: { choreo: 'play-recording', legacyTitle: /abspiel|anhör|play|listen/i },
     comment: { choreo: 'comment-recording', legacyTitle: /kommentier|comment/i },
     browse: { choreo: 'pick-recording', legacyTitle: /wähl|auswahl|aussuch|durchsuch|browse|pick|choose/i },
