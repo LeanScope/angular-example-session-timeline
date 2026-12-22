@@ -69,6 +69,7 @@ import { ZONE_LABEL, type DropZone } from './model/drop-zones';
 import { MultitrackTimeline, type TimelineCast } from './timeline/multitrack-timeline';
 import type { CastRole } from './model/slots';
 import { DEMO_FILES, demoNameOf } from './demo';
+import { statusStateOf } from './status-state';
 import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
 import { LeanScopeSessionBinding, provideSessionBinding } from '../../leanscope/binding/session-binding';
 import { LsArea } from '../../leanscope/ui/area.directive';
@@ -418,12 +419,19 @@ export class DiscussionPage implements OnInit {
     this.discussion.participants().find((p) => p.guid === this.ui.selectedParticipant()),
   );
   private readonly state = computed<DsStatusState>(() => {
-    if (this.recorded()) return 'demo';
-    if (this.discussion.state() === 'error') return 'error';
-    // At work only while it is: a session that asks waits for the user.
-    if (this.discussion.running() && this.discussion.state() !== 'asking') return 'thinking';
-    if (this.inHub()) return 'ready';
-    return this.study().guide || this.transcript().clips.length ? 'ready' : 'idle';
+    // The hub's (or a launched) session shows its recording while it runs: no demo.
+    const live = this.inHub() || this.attached();
+    const sessionState = this.discussion.state();
+    const active = live ? this.discussion.session.isActive() : this.discussion.running();
+    return statusStateOf({
+      recorded: this.recorded(),
+      live,
+      error: sessionState === 'error',
+      // At work only while it is: a session that asks waits for the user.
+      working: active && sessionState !== 'asking',
+      inHub: this.inHub(),
+      hasContent: !!this.study().guide || this.transcript().clips.length > 0,
+    });
   });
   protected readonly status = computed<ShellStatus & { title: string | null }>(() => {
     // The session is on its way to where the page already points: said before anything else.

@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.23.1 — 2026-12-22
+
+- Fix: the header LED said "Demo" in the hub as soon as a recording was on the page, though a
+  live session runs behind it. "Demo" now only means a recording that no live session
+  stands behind (a file demo, an imported file, `?recording=`). In the hub, and in a session
+  LeanScope launched, the LED shows what the session does ("Arbeitet …", "Bereit", "Fehler"),
+  with the recording on the page or not (`statusStateOf`).
+
 ## 0.23.0 — 2026-12-22
 
 The "Analyse" tab now works like the "Fragen" tab of the mindline data dashboard.
