@@ -82,9 +82,18 @@ describe('LeanScopeSessionBinding', () => {
   const error = signal<string | null>(null);
   const values = signal<Record<string, unknown>>({});
   const moveSupported = signal<boolean | null>(false);
-  const submit = vi.fn(async (_answer: Record<string, unknown>, _options?: { expectStep?: string }) => true);
+  const submit = vi.fn(async (_answer: Record<string, unknown>, _options?: { submissionStep?: string }) => true);
   const moveTo = vi.fn(async (_ref: string): Promise<MoveResult> => ({ ok: true, applied: true }));
-  const session = { choreoStack: stack, pendingQuestion, state, error, values, moveSupported, submit, moveTo };
+  const addressChoreo = signal<string | null>(null);
+  const takeAddressChoreo = () => {
+    const asked = addressChoreo();
+    addressChoreo.set(null);
+    return asked;
+  };
+  const session = {
+    choreoStack: stack, pendingQuestion, state, error, values, moveSupported, submit, moveTo,
+    addressChoreo, takeAddressChoreo,
+  };
   let binding: LeanScopeSessionBinding;
 
   /** Lets the walk take its next steps (effects, then the answers they sent). */
@@ -117,6 +126,7 @@ describe('LeanScopeSessionBinding', () => {
     error.set(null);
     values.set({});
     moveSupported.set(false);
+    addressChoreo.set(null);
     submit.mockReset().mockResolvedValue(true);
     moveTo.mockReset().mockResolvedValue({ ok: true, applied: true });
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -227,7 +237,7 @@ describe('LeanScopeSessionBinding', () => {
       expect(binding.sync()).toBe('syncing');
       expect(binding.area('play').entering()).toBe(true);
       await walk();
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-play' }, { expectStep: 'hub-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-play' }, { submissionStep: 'hub-step' });
       // Still on its way: only the session's frame says it arrived.
       expect(binding.sync()).toBe('syncing');
       stack.set([HUB, task('play-recording')]);
@@ -260,7 +270,7 @@ describe('LeanScopeSessionBinding', () => {
       void binding.area('analysis').leave();
       expect(binding.screenArea()).toBe('home');
       await walk();
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-b', needInput: { back: true } }, { expectStep: 'ask-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-b', needInput: { back: true } }, { submissionStep: 'ask-step' });
       expect(binding.sync()).toBe('in-sync');
     });
 
@@ -274,7 +284,7 @@ describe('LeanScopeSessionBinding', () => {
       takeAnswers(() => stack.set([HUB, task('ask-recording')]));
       await walk();
       expect(submit).toHaveBeenCalledTimes(1);
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-ask' }, { expectStep: 'hub-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-ask' }, { submissionStep: 'hub-step' });
       await expect(second).resolves.toBe('taken');
     });
 
@@ -308,7 +318,7 @@ describe('LeanScopeSessionBinding', () => {
       void binding.retry();
       expect(binding.stuck()).toBeNull();
       await walk();
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-b', needInput: { back: true } }, { expectStep: 'ask-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-b', needInput: { back: true } }, { submissionStep: 'ask-step' });
     });
 
     it('does not try a way the server closed, and says what is missing', async () => {
@@ -360,7 +370,7 @@ describe('LeanScopeSessionBinding', () => {
       takeAnswers();
       void binding.area('analysis').enter();
       await walk();
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-old' }, { expectStep: 'hub-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-old' }, { submissionStep: 'hub-step' });
       expect(info).toHaveBeenCalledTimes(1);
     });
   });
@@ -378,12 +388,38 @@ describe('LeanScopeSessionBinding', () => {
     void binding.area('play').enter();
     await walk();
     expect(binding.stuck()).toBeNull();
-    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'n-play' }, { expectStep: 'hub-step' });
+    expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'n-play' }, { submissionStep: 'hub-step' });
     expect(binding.sync()).toBe('in-sync');
   });
 
   describe('moves by the server route', () => {
     beforeEach(() => moveSupported.set(null));
+
+    it('takes a resumed session to the choreo the address named', async () => {
+      stack.set([HUB, task('ask-recording')]);
+      asks(messageQuestion);
+      addressChoreo.set(HUB.scenarioCustomId ?? HUB.scenarioGuid);
+      await walk();
+      expect(moveTo).toHaveBeenCalledWith(HUB.scenarioCustomId ?? HUB.scenarioGuid);
+      expect(binding.screenArea()).toBe('home');
+      expect(binding.sync()).toBe('syncing');
+      stack.set([HUB]);
+      await walk();
+      expect(binding.sync()).toBe('in-sync');
+      expect(addressChoreo()).toBeNull();
+    });
+
+    it('takes it to a task the address named, and leaves a choreo that is no area alone', async () => {
+      addressChoreo.set('play-recording');
+      await walk();
+      expect(moveTo).toHaveBeenCalledWith('play-recording');
+      moveTo.mockClear();
+      stack.set([HUB]);
+      addressChoreo.set('some-other-choreo');
+      await walk();
+      expect(moveTo).not.toHaveBeenCalled();
+      expect(addressChoreo()).toBeNull();
+    });
 
     it('asks the server to move, from any question, and waits for its frame', async () => {
       stack.set([HUB, task('ask-recording')]);
@@ -420,7 +456,7 @@ describe('LeanScopeSessionBinding', () => {
       void binding.area('play').enter();
       await walk();
       expect(moveTo).toHaveBeenCalledTimes(1);
-      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-play' }, { expectStep: 'hub-step' });
+      expect(submit).toHaveBeenCalledWith({ selectedNeed: 'n-play' }, { submissionStep: 'hub-step' });
       expect(binding.sync()).toBe('in-sync');
     });
 
@@ -535,7 +571,7 @@ describe('LeanScopeSessionBinding', () => {
       asks(briefQuestion);
       await walk();
       expect(encode).toHaveBeenCalledTimes(1);
-      expect(submit).toHaveBeenCalledWith({ brief: 'pending://offer.pdf' }, { expectStep: 'brief-step' });
+      expect(submit).toHaveBeenCalledWith({ brief: 'pending://offer.pdf' }, { submissionStep: 'brief-step' });
       await expect(outcome).resolves.toBe('taken');
       expect(brief.pending()).toBe(false);
     });

@@ -23,6 +23,8 @@ function setup() {
     state: signal('asking'),
     values: signal({}),
     moveSupported: signal(false),
+    addressChoreo: signal<string | null>(null),
+    takeAddressChoreo: () => null,
     session: signal<unknown>({ sessionToken: 'tok' }),
     error: signal<string | null>(null),
     parkFile: vi.fn((file: File) => `pending://1/${file.name}`),
@@ -66,7 +68,7 @@ describe('SlotService', () => {
     slots.drop('interview-guide', [file('leitfaden.md')]);
     TestBed.tick();
     await vi.waitFor(() => expect(slots.jobsOf('interview-guide')[0]?.state).toBe('done'));
-    expect(session.submit).toHaveBeenCalledWith({ document: 'pending://1/leitfaden.md' }, { expectStep: 'q1' });
+    expect(session.submit).toHaveBeenCalledWith({ document: 'pending://1/leitfaden.md' }, { submissionStep: 'q1' });
   });
 
   it('holds a file dropped early and hands it over when its slot is asked', async () => {
@@ -78,7 +80,7 @@ describe('SlotService', () => {
     pendingQuestion.set(fileQuestion('q3', 'screener'));
     TestBed.tick();
     await vi.waitFor(() =>
-      expect(session.submit).toHaveBeenCalledWith({ screener: 'pending://1/screener.xlsx' }, { expectStep: 'q3' }),
+      expect(session.submit).toHaveBeenCalledWith({ screener: 'pending://1/screener.xlsx' }, { submissionStep: 'q3' }),
     );
   });
 

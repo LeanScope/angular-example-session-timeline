@@ -24,6 +24,7 @@ import {
   enteringOptionsOf,
   fieldAskOf,
   leaveAnswerOf,
+  legacyOptionAskOf,
   openPreconditionsOf,
   prefillOf,
   refNames,
@@ -63,6 +64,12 @@ export interface SlotConfig {
    * points to the page for it (`hostSlots`). Default true.
    */
   host?: boolean;
+  /**
+   * DEPRECATED, for a server whose need choice carries no form on its options (older than
+   * 0.211.0): how the option that leads to this slot's question is titled (a task that asks "a question, or back?").
+   * Only read inside `askedIn`, and only while no option of the choice names a form or a choreo.
+   */
+  legacyTitle?: RegExp;
 }
 
 /** What binds an app to its session: declared once, in app code. */
@@ -80,6 +87,12 @@ export interface SessionBindingConfig {
   slots?: Readonly<Record<string, SlotConfig>>;
   /** The facet a task is left with. Default `back`. */
   leaveKey?: string;
+  /**
+   * DEPRECATED, for a server whose need choice carries no form on its options (older than
+   * 0.211.0): how the option that leaves a task is titled. Only read inside a task, and only while no option of the
+   * choice names a form or a choreo.
+   */
+  leaveLegacyTitle?: RegExp;
 }
 
 export const SESSION_BINDING_CONFIG = new InjectionToken<SessionBindingConfig>('SESSION_BINDING_CONFIG');
@@ -154,6 +167,12 @@ export interface SlotBinding {
   /** A value set here is on its way (walking there, held, or the session works on it). */
   readonly pending: Signal<boolean>;
   /**
+   * The value is still being handed over: not sent yet, or sent along with an option that names
+   * no form for it, so the session will ask for it on its own next. False once the session has it for good
+   * (what it says from then on is about the value), also while `pending` stays true.
+   */
+  readonly handing: Signal<boolean>;
+  /**
    * Gives the session `value`: answers now when asked, else takes the session to `askedIn`, else
    * holds it until the session asks. Resolves once the session took it (or why not).
    */
@@ -170,6 +189,8 @@ interface Heading {
   readonly sent: WritableSignal<ReadonlySet<string>>;
   /** How each value went in. */
   readonly sentVia: Map<string, 'field' | 'option'>;
+  /** Slots whose value went along with an option that names no form for it. */
+  readonly sentByTitle: Set<string>;
   readonly resent: Set<string>;
   answers: number;
   /** The move route was asked for this destination, and whether it took the move. */
@@ -191,7 +212,7 @@ type Next =
   | { kind: 'blocked' }
   | { kind: 'unavailable'; detail: string }
   | { kind: 'move' }
-  | { kind: 'answer'; question: PendingQuestion; build: () => Record<string, unknown>; slot?: string; via?: 'field' | 'option' };
+  | { kind: 'answer'; question: PendingQuestion; build: () => Record<string, unknown>; slot?: string; via?: 'field' | 'option'; byTitle?: boolean };
 
 /**
  * The two-way binding of an app to its session. The session is the single source of truth:
@@ -285,7 +306,7 @@ export class LeanScopeSessionBinding {
     const question = this.session.pendingQuestion();
     if (!question) return false;
     if (Object.keys(this.entering(question)).length) return true;
-    if (this.sessionArea() !== this.home && leaveAnswerOf(question, this.leaveKey)) return true;
+    if (this.sessionArea() !== this.home && this.leaveAnswer(question)) return true;
     return Object.keys(this.slotConfigs).some((id) => this.askOf(id, question) !== null);
   });
   /**
@@ -340,6 +361,21 @@ export class LeanScopeSessionBinding {
         case 'answer':
           return untracked(() => this.answer(heading, next));
       }
+    });
+    // The address named another choreo than the one a resumed session runs: the session goes
+    // there, as for a click (shown while on its way, said when it does not follow).
+    effect(() => {
+      const stack = this.session.choreoStack();
+      if (!stack.length || !this.session.addressChoreo()) return;
+      untracked(() => {
+        const asked = this.session.takeAddressChoreo();
+        if (!asked) return;
+        const area = refNames(asked, stack[0])
+          ? this.home
+          : Object.keys(this.targets).find((id) => this.targets[id].ref === asked);
+        if (area) void this.goTo({ area });
+        else console.warn(`[binding] the address names the choreo ${asked}, which is no area of this app: not followed`);
+      });
     });
     // A held value goes in as soon as the session asks for its slot.
     effect(() => {
@@ -468,6 +504,13 @@ export class LeanScopeSessionBinding {
       ask,
       asked: computed(() => ask() !== null),
       pending: computed(() => id in (this._wanted()?.dest.values ?? {}) || id in this._held()),
+      handing: computed(() => {
+        if (id in this._held()) return true;
+        const heading = this._wanted();
+        if (!heading || !(id in (heading.dest.values ?? {}))) return false;
+        if (!heading.sent().has(id)) return true;
+        return heading.sentByTitle.has(id) && !heading.resent.has(id);
+      }),
       value: computed(() => {
         const wanted = this._wanted()?.dest.values;
         if (wanted && id in wanted) return wanted[id];
@@ -491,7 +534,29 @@ export class LeanScopeSessionBinding {
     const config = this.slotConfigs[id];
     if (!config || !question) return null;
     if (config.askedIn && this.sessionArea() !== config.askedIn) return null;
-    return fieldAskOf(question, config.key);
+    const ask = fieldAskOf(question, config.key);
+    if (ask || !config.askedIn) return ask;
+    const legacy = legacyOptionAskOf(question, config.key, config.legacyTitle);
+    if (legacy) this.sayLegacyForms();
+    return legacy;
+  }
+
+  /** The answer that leaves the running task, as `question` offers it; `null` for none. */
+  private leaveAnswer(question: PendingQuestion): Record<string, unknown> | null {
+    const leave = leaveAnswerOf(question, this.leaveKey);
+    if (leave) return leave;
+    const legacy = legacyOptionAskOf(question, this.leaveKey, this.config.leaveLegacyTitle);
+    if (!legacy) return null;
+    this.sayLegacyForms();
+    // The option is the request: the task asks for the leave facet itself afterwards, if at all.
+    const { [CHOICE_FIELD]: option } = legacy.answer(true);
+    return { [CHOICE_FIELD]: option };
+  }
+
+  private sayLegacyForms(): void {
+    if (this.warned.has('legacy-forms')) return;
+    this.warned.add('legacy-forms');
+    console.info("[binding] a task's choice names no form on its options: its options are matched by title");
   }
 
   private hold(id: string, value: unknown, encode?: Encode): Promise<Outcome> {
@@ -522,7 +587,7 @@ export class LeanScopeSessionBinding {
     }
     this.stepping.set(true);
     void this.session
-      .submit(answer, { expectStep: ask.question.guid })
+      .submit(answer, { submissionStep: ask.question.guid })
       .then((taken) => held.done(taken ? 'taken' : 'refused'))
       .finally(() => this.stepping.set(false));
   }
@@ -538,6 +603,7 @@ export class LeanScopeSessionBinding {
       encoders,
       sent: signal<ReadonlySet<string>>(new Set()),
       sentVia: new Map(),
+      sentByTitle: new Set(),
       resent: new Set(),
       answers: 0,
       moved: false,
@@ -571,6 +637,8 @@ export class LeanScopeSessionBinding {
         const ask = heading.sentVia.get(id) === 'option' && !heading.resent.has(id) ? this.askOf(id, question) : null;
         if (ask?.via === 'field' && question) {
           heading.resent.add(id);
+          // Said to whoever reads `handing`: the value goes in for good now.
+          heading.sent.update((sent) => new Set(sent));
           return { kind: 'answer', question, build: () => ask.answer(this.encoded(heading, id, ask)) };
         }
       }
@@ -579,7 +647,14 @@ export class LeanScopeSessionBinding {
     for (const id of unsent) {
       const ask = this.askOf(id, question);
       if (ask && question) {
-        return { kind: 'answer', question, slot: id, via: ask.via, build: () => ask.answer(this.encoded(heading, id, ask)) };
+        return {
+          kind: 'answer',
+          question,
+          slot: id,
+          via: ask.via,
+          byTitle: ask.byTitle === true,
+          build: () => ask.answer(this.encoded(heading, id, ask)),
+        };
       }
     }
     if (here === dest.area) {
@@ -602,7 +677,7 @@ export class LeanScopeSessionBinding {
     // of the task that runs.
     if (option && question) return { kind: 'answer', question, build: () => ({ [CHOICE_FIELD]: option.value }) };
     if (question && here !== this.home) {
-      const leave = leaveAnswerOf(question, this.leaveKey);
+      const leave = this.leaveAnswer(question);
       if (leave) return { kind: 'answer', question, build: () => leave };
     }
     return asking ? { kind: 'blocked' } : { kind: 'wait' };
@@ -625,10 +700,11 @@ export class LeanScopeSessionBinding {
     // The walk goes on only once this answer's outcome is dealt with.
     this.stepping.set(true);
     void this.session
-      .submit(answer, { expectStep: next.question.guid })
+      .submit(answer, { submissionStep: next.question.guid })
       .then((taken) => {
         if (taken && next.slot) {
           heading.sentVia.set(next.slot, next.via ?? 'field');
+          if (next.byTitle) heading.sentByTitle.add(next.slot);
           heading.sent.update((sent) => new Set(sent).add(next.slot!));
           // The value is with the session; what is left is the session's own work.
           if (allSent(heading)) heading.done('taken');

@@ -92,6 +92,7 @@ export class LeanScopeSessionService {
   private readonly _actors = signal<ActorRef[]>([]);
   private readonly _choreoStack = signal<readonly ChoreoStackFrame[]>([]);
   private readonly _theme = signal<SessionTheme | null>(null);
+  private readonly _addressChoreo = signal<string | null>(null);
   /** The latest `answers` frame; `null` until one came (an older server sends none). */
   private readonly _answers = signal<Record<string, unknown> | null>(null);
   /** Whether the server moves a session on request (`POST …/choreo`); `null` until it was asked. */
@@ -119,6 +120,12 @@ export class LeanScopeSessionService {
    * Empty until the first frame (a session that never leaves its choreo may send none).
    */
   readonly choreoStack = this._choreoStack.asReadonly();
+  /**
+   * The choreo the address named (`choreo=`) when the session connected, while the session ran
+   * another one: a resumed session continues in its own last task. `null` when they agreed, and
+   * once someone took it up (`takeAddressChoreo()`; the session binding moves the session there).
+   */
+  readonly addressChoreo = this._addressChoreo.asReadonly();
   /** The choreo running now: the stack's last frame. */
   readonly runningChoreo = computed<ChoreoStackFrame | null>(() => this._choreoStack().at(-1) ?? null);
   /**
@@ -433,18 +440,18 @@ export class LeanScopeSessionService {
   }
 
   /**
-   * Answers the pending question. `answer` matches `pendingQuestion().schema`. With `expectStep`
+   * Answers the pending question. `answer` matches `pendingQuestion().schema`. With `submissionStep`
    * (the guid of the question answered), a server from 0.211.0 on refuses the answer when another
    * question is pending by now (409 `step-changed`), so it never lands on a question someone
    * else moved to. That refusal is no error: `false` comes back once the pending question was
    * read again, so the caller sees what the session asks now.
    */
-  async submit(answer: Record<string, unknown>, options: { expectStep?: string } = {}): Promise<boolean> {
+  async submit(answer: Record<string, unknown>, options: { submissionStep?: string } = {}): Promise<boolean> {
     const res = await this.call('/submit', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(options.expectStep ? { 'X-Expect-Step': options.expectStep } : {}),
+        ...(options.submissionStep ? { 'X-Submission-Step': options.submissionStep } : {}),
       },
       body: JSON.stringify(answer),
     });
@@ -457,7 +464,7 @@ export class LeanScopeSessionService {
       return true;
     }
     if (res.status === 409) {
-      if (options.expectStep && (await errorCode(res)) === 'step-changed') {
+      if (options.submissionStep && (await errorCode(res)) === 'step-changed') {
         this._error.set(null);
         await this.refreshPending();
         return false;
@@ -497,6 +504,7 @@ export class LeanScopeSessionService {
     this._uploads.set({});
     this._actors.set([]);
     this._choreoStack.set([]);
+    this._addressChoreo.set(null);
     this._theme.set(null);
     this._answers.set(null);
     this._moveSupported.set(null);
@@ -613,15 +621,24 @@ export class LeanScopeSessionService {
     if (!before.length) {
       const asked = this.launch.address()?.choreo;
       console.info(`[choreo] running ${now} (stack depth ${stack.length})`);
-      // A resumed session continues in its own last task, whatever the address asked for.
+      // A resumed session continues in its own last task, whatever the address asked for: kept
+      // for whoever moves the session (the address bar names the running choreo from here on).
       if (asked && asked !== now && asked !== stack.at(-1)?.scenarioGuid) {
         console.info(`[choreo] resumed in ${now}, not in ${asked} as the address asked`);
+        this._addressChoreo.set(asked);
       }
     } else if (was !== now) {
       console.info(`[choreo] switched ${was} → ${now} (stack depth ${stack.length})`);
     }
     // The address the app knows follows the address bar, so a launch from here names this choreo.
     if (syncChoreoUrl(stack)) this.launch.locate(window.location.search);
+  }
+
+  /** The choreo the address asked for and the session did not run (`addressChoreo`), taken up once. */
+  takeAddressChoreo(): string | null {
+    const asked = this._addressChoreo();
+    this._addressChoreo.set(null);
+    return asked;
   }
 
   /** A theme snapshot, from `GET …/theme` or a `theme` frame. */

@@ -40,10 +40,17 @@ export const DISCUSSION_BINDING: SessionBindingConfig = {
     [RECORDING_SLOT]: { key: 'selectedRecording', askedIn: 'browse' },
     // Not the page's alone: a director's free-text question uses `message` too, and only a chat
     // widget can answer that one.
-    [QUESTION_SLOT]: { key: 'message', askedIn: 'analysis', host: false },
+    // `legacyTitle`: DEPRECATED. The analysis asks "Frage stellen" or "Zurück zur Übersicht" as a
+    // choice whose options carry no form on an agent server older than 0.211.0 (see
+    // `leaveLegacyTitle`).
+    [QUESTION_SLOT]: { key: 'message', askedIn: 'analysis', host: false, legacyTitle: /frage|question|ask/i },
     // The discussion choreo's own inputs: a drop zone or a track head each, by the same key.
     ...Object.fromEntries(Object.keys(SLOT_PLACES).map((key) => [key, { key, host: false }])),
   },
+  // DEPRECATED, with the slot's `legacyTitle` above: for an agent server older than 0.211.0. From
+  // then on each option carries its need's form, which says what it asks without its title.
+  // Remove both once every server the app meets is 0.211.0 or newer.
+  leaveLegacyTitle: /zurück|übersicht|back|overview/i,
 };
 
 /** The session's recording as a guid; `null` for none. */

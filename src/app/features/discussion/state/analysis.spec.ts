@@ -15,6 +15,17 @@ describe('answerAfter', () => {
     expect(answerAfter(steps, 1)).toBe('**Maren** spricht viel.');
   });
 
+  it('still is that answer once the session waits on its next question (a human step with no line)', () => {
+    const steps = [human('{"selectedNeed":"need-ask"}'), agent('**Maren** spricht viel.'), human('')];
+    expect(answerAfter(steps, 1)).toBe('**Maren** spricht viel.');
+  });
+
+  it('is not the answer to the next question', () => {
+    const steps = [human('{"message":"Wer?"}'), human('{"message":"Und Karl?"}'), agent('Karl schweigt.')];
+    expect(answerAfter(steps, 1, 1)).toBeNull();
+    expect(answerAfter(steps, 2)).toBe('Karl schweigt.');
+  });
+
   it('is null while no answer has come', () => {
     expect(answerAfter([agent('Hallo'), human('{"message":"Wer?"}')], 1)).toBeNull();
   });
@@ -35,7 +46,10 @@ describe('AnalysisState', () => {
   const values = signal<Record<string, unknown>>({});
   const steps = signal<{ actorSymbolRef: string | null; line: string }[]>([]);
   const submit = vi.fn(async (_answer: Record<string, unknown>, _options?: unknown) => true);
-  const session = { choreoStack: stack, pendingQuestion, error, submit, steps, state, values, moveSupported: signal(false) };
+  const session = {
+    choreoStack: stack, pendingQuestion, error, submit, steps, state, values, moveSupported: signal(false),
+    addressChoreo: signal<string | null>(null), takeAddressChoreo: () => null,
+  };
   const messageAsk: PendingQuestion = {
     guid: 'ask-step',
     question: 'Was möchtest du über die gewählte Aufnahme wissen?',
@@ -107,7 +121,7 @@ describe('AnalysisState', () => {
     expect(await asked).toBe(true);
     expect(submit).toHaveBeenCalledWith(
       { message: 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)' },
-      { expectStep: 'ask-step' },
+      { submissionStep: 'ask-step' },
     );
     expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
     expect(analysis.waiting()).toBe(true);
@@ -123,6 +137,74 @@ describe('AnalysisState', () => {
     expect(analysis.canAsk()).toBe(true);
   });
 
+  describe('against a choice whose options carry no form (agent server older than 0.211.0, as recorded in 2449)', () => {
+    /** The analysis's choice exactly as the server sends it: titles, no `inputSchema`. */
+    const bareChoice: PendingQuestion = {
+      guid: 'invite-step',
+      fieldKeys: ['selectedNeed'],
+      required: ['selectedNeed'],
+      schema: {
+        type: 'object',
+        properties: {
+          selectedNeed: {
+            type: 'string',
+            oneOf: [
+              { const: 'need-back', title: 'Zurück zur Übersicht', description: '', disabled: false, isHandoff: false },
+              { const: 'need-ask', title: 'Frage stellen', description: '', disabled: false, isHandoff: false },
+            ],
+          },
+        },
+        'x-utteranceField': 'message',
+      } as PendingQuestion['schema'],
+    };
+
+    it('takes a question: picks "Frage stellen", then answers the form the task asks next', async () => {
+      const analysis = TestBed.inject(AnalysisState);
+      pendingQuestion.set(bareChoice);
+      expect(analysis.canAsk()).toBe(true);
+
+      const asked = analysis.ask('Wer spricht am meisten?');
+      await walk();
+      expect(await asked).toBe(true);
+      const text = 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)';
+      expect(submit).toHaveBeenLastCalledWith(
+        { selectedNeed: 'need-ask', needInput: { message: text } },
+        { submissionStep: 'invite-step' },
+      );
+      // The option had no form, so the task invites and asks for the text itself: it goes in once
+      // more, and the invitation is not taken for the answer.
+      steps.update((list) => [...list, human('{"selectedNeed":"need-ask"}'), agent('Stell gerne eine Frage zur gewählten Aufnahme.')]);
+      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
+      pendingQuestion.set(messageAsk);
+      state.set('asking');
+      await walk();
+      expect(submit).toHaveBeenLastCalledWith({ message: text }, { submissionStep: 'ask-step' });
+      expect(submit).toHaveBeenCalledTimes(2);
+      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
+      steps.update((list) => [...list, human('{"message":"Wer spricht am meisten?"}'), agent('Vor allem **Maren**.')]);
+      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: 'Vor allem **Maren**.' }]);
+    });
+
+    it('leaves the task by its "Zurück" option', async () => {
+      const binding = TestBed.inject(LeanScopeSessionBinding);
+      pendingQuestion.set(bareChoice);
+      expect(binding.understood()).toBe(true);
+      void binding.area('home').enter();
+      await walk();
+      expect(submit).toHaveBeenLastCalledWith({ selectedNeed: 'need-back' }, { submissionStep: 'invite-step' });
+    });
+
+    it('reads no title once an option says what it asks', () => {
+      const analysis = TestBed.inject(AnalysisState);
+      const named = structuredClone(bareChoice);
+      const options = named.schema!.properties!['selectedNeed'].oneOf!;
+      options[0].inputSchema = { type: 'object', properties: { back: { type: 'boolean' } } };
+      // "Frage stellen" still has no form: the title is not trusted any more.
+      pendingQuestion.set(named);
+      expect(analysis.canAsk()).toBe(false);
+    });
+  });
+
   it('sends the question with the option of the task’s own choice whose form asks for it', async () => {
     const analysis = TestBed.inject(AnalysisState);
     pendingQuestion.set(choiceAsk);
@@ -133,7 +215,7 @@ describe('AnalysisState', () => {
     expect(await asked).toBe(true);
     expect(submit).toHaveBeenLastCalledWith(
       { selectedNeed: 'need-ask', needInput: { message: 'Wer fand die Plakate am besten?\n\n(selectedRecording: rec-1)' } },
-      { expectStep: 'answer-step' },
+      { submissionStep: 'answer-step' },
     );
     expect(submit).toHaveBeenCalledTimes(1);
 

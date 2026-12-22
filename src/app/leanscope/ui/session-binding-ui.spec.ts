@@ -54,6 +54,8 @@ describe('[lsArea] and <ls-sync-notice>', () => {
     error: signal<string | null>(null),
     values: signal<Record<string, unknown>>({}),
     moveSupported: signal<boolean | null>(false),
+    addressChoreo: signal<string | null>(null),
+    takeAddressChoreo: () => null,
     submit: vi.fn(async () => true),
     moveTo: vi.fn(),
   };

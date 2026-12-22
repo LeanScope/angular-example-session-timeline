@@ -1,5 +1,29 @@
 # Release notes
 
+## 0.22.2 — 2026-12-22
+
+- The agent server renamed the header that names the question an answer is for, before its
+  release: `X-Submission-Step` (was `X-Expect-Step`). The app sends the new name, and the option
+  of `submit()` follows it: `submit(answer, { submissionStep })` (was `expectStep`). Same value,
+  same 409 `step-changed` refusal.
+- Fix: a question could not be asked in the "Analyse" tab ("Fragen" stayed disabled), and the tab
+  could not be left by answering. The analysis asks "Frage stellen" or "Zurück zur Übersicht" as
+  a choice whose options carried no form; 0.22.0 assumed they did. Agent server 0.211.0 now
+  sends each option's form (its need's facet), and the binding reads that. For older servers a
+  slot (`legacyTitle`) and the binding (`leaveLegacyTitle`) may state how those options are
+  titled; deprecated from the start.
+- The task's invitation ("Stell gerne eine Frage …") is no longer taken for the answer when the
+  question goes in in two steps (`SlotBinding.handing`).
+- Fix: the "Analyse" tab kept showing "Die Aufnahme wird gelesen …" although the session had
+  answered. The session lists the question it waits on as a human step, also the one it asks
+  after the answer, and the tab took that for a newer hand-in and looked for the answer behind
+  it. An answer is now the first thing the session says after the question went in, up to the
+  next question.
+- An address opens the choreo it names, also when the session is resumed elsewhere: pasting
+  `…&choreo=main` while the session runs the analysis used to snap back to the analysis. The
+  session service keeps what the address asked (`addressChoreo`), and the session binding moves
+  the session there once, as for a click.
+
 ## 0.22.1 — 2026-12-22
 
 Aligned with the move route as agent server 0.211.0 builds it.

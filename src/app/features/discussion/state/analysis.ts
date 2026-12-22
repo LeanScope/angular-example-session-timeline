@@ -16,11 +16,17 @@ interface Asked {
 }
 
 /**
- * The answer to a question asked when the session had `from` steps: the first agent step after
- * that, with a line that is no form answer (JSON). `null` while none has come. Pure.
+ * The answer to a question that went in when the session had `from` steps: the first agent step
+ * from there with a line that is no form answer (JSON), before the next question went in (`to`).
+ * Human steps never count: the session lists the question it waits on as one, also the one it
+ * asks after the answer. `null` while none has come. Pure.
  */
-export function answerAfter(steps: readonly Pick<Step, 'actorSymbolRef' | 'line'>[], from: number): string | null {
-  for (const step of steps.slice(from)) {
+export function answerAfter(
+  steps: readonly Pick<Step, 'actorSymbolRef' | 'line'>[],
+  from: number,
+  to: number = steps.length,
+): string | null {
+  for (const step of steps.slice(from, to)) {
     const line = step.line?.trim();
     if (step.actorSymbolRef === 'human' || !line || line.startsWith('{')) continue;
     return line;
@@ -70,7 +76,12 @@ export class AnalysisState {
   /** The questions asked about the recording picked, with their answers so far. */
   readonly turns = computed<AnalysisTurn[]>(() => {
     const steps = this.session.steps();
-    return this.asked().map(({ question, from }) => ({ question, answer: answerAfter(steps, from) }));
+    // While the last question is still being handed over, nothing the session says answers it.
+    const handing = this.slot.handing();
+    return this.asked().map(({ question, from }, i, all) => ({
+      question,
+      answer: handing && i === all.length - 1 ? null : answerAfter(steps, from, all[i + 1]?.from),
+    }));
   });
   /** A question is on its way, or its answer is. */
   readonly waiting = computed(() => this.slot.pending() || this.turns().at(-1)?.answer === null);
@@ -99,10 +110,20 @@ export class AnalysisState {
   async ask(text: string): Promise<boolean> {
     const question = text.trim();
     if (!question || !this.canAsk()) return false;
-    const turn: Asked = { question, from: this.session.steps().length };
+    let turn: Asked = { question, from: this.session.steps().length };
     this.asked.update((list) => [...list, turn]);
+    // Each time the text goes in (twice against a server older than 0.211.0: with an option of
+    // the task's choice, then as the text the task asks for), its answer counts from there: what
+    // the task said before it asked is no answer.
+    const sending = (_ask: unknown, value: unknown) => {
+      const sent: Asked = { question, from: untracked(() => this.session.steps().length) };
+      const before = turn;
+      turn = sent;
+      this.asked.update((list) => list.map((t) => (t === before ? sent : t)));
+      return value;
+    };
     // WORKAROUND (see `withRecording`): the question names the recording picked.
-    const outcome = await this.slot.set(withRecording(question, this.recording()));
+    const outcome = await this.slot.set(withRecording(question, this.recording()), sending);
     if (outcome !== 'taken') this.asked.update((list) => list.filter((t) => t !== turn));
     return outcome === 'taken';
   }

@@ -108,6 +108,11 @@ export function enteringOptionsOf<Id extends string>(
 export interface FieldAsk {
   /** As a field of the question's own form, or as the form of an option of its need choice. */
   via: 'field' | 'option';
+  /**
+   * The option names no form for the key (`legacyOptionAskOf`): the value goes along, but the
+   * session is expected to ask for it on its own next.
+   */
+  byTitle?: true;
   /** The field's schema. */
   field: AnswerPropertySchema;
   /** The field is the only one the question asks for. */
@@ -144,6 +149,33 @@ export function fieldAskOf(question: PendingQuestion | null | undefined, key: st
     };
   }
   return null;
+}
+
+/**
+ * DEPRECATED way to a value, for a server whose need choice names no form on its options: the
+ * enabled option titled like `title` is taken for the one that leads to the question for `key`.
+ * The answer picks it and carries the value along (a server without a form for the option
+ * ignores it and asks for the key on its own next). Only read when no option of the choice says
+ * anything itself (no form, no choreo); `null` otherwise.
+ */
+export function legacyOptionAskOf(
+  question: PendingQuestion | null | undefined,
+  key: string,
+  title: RegExp | undefined,
+): FieldAsk | null {
+  if (!question || !title) return null;
+  const options = choiceOptionsOf(question).filter((o) => !o.disabled);
+  if (!options.length || options.some((o) => o.form || o.choreo)) return null;
+  const option = options.find((o) => title.test(o.title.normalize('NFC')));
+  if (!option) return null;
+  return {
+    via: 'option',
+    byTitle: true,
+    field: {},
+    alone: false,
+    question,
+    answer: (value) => ({ [CHOICE_FIELD]: option.value, [NEED_INPUT_FIELD]: { [key]: value } }),
+  };
 }
 
 /**

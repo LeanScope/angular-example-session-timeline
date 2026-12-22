@@ -325,6 +325,24 @@ describe('LeanScopeSessionService', () => {
     await vi.waitFor(() => expect(service.state()).toBe('working'));
   });
 
+  it('keeps the choreo the address named when a resumed session runs another one, to be taken up once', async () => {
+    const { server, service } = setup();
+    await service.start();
+    TestBed.inject(LeanScopeLaunch).locate('?repo=7&app=app-1&choreo=main');
+    const hub = { scenarioGuid: 'hub-1', scenarioCustomId: 'main' };
+    const ask = { scenarioGuid: 'task-4', scenarioCustomId: 'ask-recording' };
+
+    server.emit('choreo', { stack: [hub, ask] });
+    await vi.waitFor(() => expect(service.addressChoreo()).toBe('main'));
+    expect(service.takeAddressChoreo()).toBe('main');
+    expect(service.addressChoreo()).toBeNull();
+
+    // Only the first frame is compared with the address: later ones are the session moving.
+    server.emit('choreo', { stack: [hub] });
+    await vi.waitFor(() => expect(service.choreoStack()).toEqual([hub]));
+    expect(service.addressChoreo()).toBeNull();
+  });
+
   it('follows the choreo stack from its frames, replacing it each time', async () => {
     const { server, service } = setup();
     await service.start();
@@ -527,7 +545,7 @@ describe('LeanScopeSessionService', () => {
     const { server, service } = setup(fakeServer({ stepChanged: true }));
     await service.start();
     const before = server.calls.filter((c) => c.url === `${CONTROLLER}/steps/pending`).length;
-    expect(await service.submit({ back: true }, { expectStep: 'step-9' })).toBe(false);
+    expect(await service.submit({ back: true }, { submissionStep: 'step-9' })).toBe(false);
     expect(service.error()).toBeNull();
     expect(server.calls.filter((c) => c.url === `${CONTROLLER}/steps/pending`).length).toBe(before + 1);
     service.stop();
@@ -545,9 +563,9 @@ describe('LeanScopeSessionService', () => {
   it('names the question an answer is for, when asked to', async () => {
     const { server, service } = setup();
     await service.start();
-    await service.submit({ back: true }, { expectStep: 'step-9' });
+    await service.submit({ back: true }, { submissionStep: 'step-9' });
     const sent = server.calls.find((c) => c.url === `${CONTROLLER}/submit`);
-    expect((sent?.init?.headers as Record<string, string>)['X-Expect-Step']).toBe('step-9');
+    expect((sent?.init?.headers as Record<string, string>)['X-Submission-Step']).toBe('step-9');
     service.stop();
   });
 

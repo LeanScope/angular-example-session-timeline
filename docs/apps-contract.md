@@ -110,7 +110,8 @@ never builds the app URL itself.
 **Resume.** With `sessionScope = account`, a login always gets the same session back: created on
 the first launch, joined or resumed afterwards. A resumed session continues in its last task and
 wins over `overrides.choreo`: the app shows what the `choreo` event says, never what the URL asked
-for. The app does not branch on `joined`.
+for. When the address named another choreo, the app then moves the session there (the session
+binding, as for a click), so an address opens what it names. The app does not branch on `joined`.
 
 **Dead token.** A stored token can outlive its session. Before reusing one, the app probes
 `GET {controllerUrl}/config`: `404` or `410` → forget the token and launch again; anything else
@@ -176,7 +177,7 @@ session: same token, same event stream.
   question. The route answers `202` and nothing else: a choreo the hub does not offer or keeps
   closed leaves the session asking at the hub, and the `choreo` event tells. Before that, and as
   the fallback: by answering, i.e. the task's `back` facet, then the hub's option. Every answer
-  names its question (`X-Expect-Step`), so it is refused (409 `step-changed`) instead of landing
+  names its question (`X-Submission-Step`), so it is refused (409 `step-changed`) instead of landing
   on a question the session moved to.
 - **Every question a task asks carries `back`**, its first one too: as its `back` facet, or as
   the option of the task's own choice whose form is that facet (🔎 Aufnahme befragen: "Frage

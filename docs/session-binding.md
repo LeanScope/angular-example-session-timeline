@@ -138,8 +138,14 @@ The binding tries two ways, in this order:
 It gives up, and says so, when the session asks something that offers no way there (after 5 s),
 when the hub shows the way as closed (a precondition is open; the server is then not asked at
 all), when an answer or the move is refused, or after 6 answers. An answer the server refuses
-because another question is pending by now (`X-Expect-Step`, 409 `step-changed`) is no failure:
+because another question is pending by now (`X-Submission-Step`, 409 `step-changed`) is no failure:
 someone else moved the session, and the binding goes on from what it asks now. A slot without `askedIn` is not walked to: its value is held until the session asks.
+
+**An address is a destination too.** A resumed session continues in its last task, whatever
+`choreo=` the address named. When that names another choreo, the session service keeps it
+(`addressChoreo`) and the binding goes to its area once, exactly as for a click: shown while on
+its way, said when the session does not follow. A choreo that is no area of the app is logged
+and not followed.
 
 ## What the choreos must offer
 
@@ -160,6 +166,20 @@ and an area may state a `legacyTitle` pattern for its option's title:
 areas: { analysis: { choreo: 'ask-recording', legacyTitle: /befrag/i } }
 ```
 
-This is deprecated and logged once when used. Areas are tried in the order declared, so put the
+A task's own choice has the same gap on a server older than 0.211.0: "Frage stellen" or "Zurück
+zur Übersicht" arrive as two options without a form, so nothing says which one takes a question
+and which one leaves. (From 0.211.0 on each option carries the form of its need, and the binding
+reads that.) For the older servers a slot may state how its option is titled, and the binding
+how the way out is:
+
+```ts
+slots: { question: { key: 'message', askedIn: 'analysis', legacyTitle: /frage/i } },
+leaveLegacyTitle: /zurück|übersicht/i,
+```
+
+The binding then picks that option and hands the value over when the task asks for it next. Both
+are read only inside the task, and only while no option of the choice names a form or a choreo.
+
+All of this is deprecated and logged once when used. Areas are tried in the order declared, so put the
 more specific pattern first. Remove the patterns once every server the app meets is 0.210.0 or
 newer.

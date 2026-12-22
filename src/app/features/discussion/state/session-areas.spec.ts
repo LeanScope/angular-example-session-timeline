@@ -32,6 +32,8 @@ describe('the recordings app on its session binding', () => {
     submit,
     parkFile,
     moveSupported: signal(false),
+    addressChoreo: signal<string | null>(null),
+    takeAddressChoreo: () => null,
     session: signal({ sessionToken: 'tok' }),
   };
   let binding: LeanScopeSessionBinding;
