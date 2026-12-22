@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.23.3 — 2026-12-22
+
+- Fix: the Analyse tab could stay on "Aufnahme durchsuchen …" while the session had already
+  answered. A question sent with the form of the task's option ("Frage stellen") was sent a
+  second time when the task then asked for its next question, and the tab waited for the answer
+  to that copy. The session binding now resends a value only when it went along with an option
+  that names no form (agent servers older than 0.211.0).
+
 ## 0.23.2 — 2026-12-22
 
 - Fix: the Analyse tab's thinking card showed raw tool names ("query_graphql …"). It now says

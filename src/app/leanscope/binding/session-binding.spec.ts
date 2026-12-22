@@ -62,6 +62,24 @@ const analysisChoice: PendingQuestion = {
     },
   },
 };
+/** The task's choice on a server older than 0.211.0: its options name no form. */
+const legacyAnalysisChoice: PendingQuestion = {
+  guid: 'ask-step',
+  fieldKeys: ['selectedNeed'],
+  required: ['selectedNeed'],
+  schema: {
+    type: 'object',
+    properties: {
+      selectedNeed: {
+        type: 'string',
+        oneOf: [
+          { const: 'n-q', title: 'Frage stellen' },
+          { const: 'n-b', title: 'Zurück' },
+        ],
+      },
+    },
+  },
+};
 const messageQuestion: PendingQuestion = {
   guid: 'text-step',
   fieldKeys: ['message'],
@@ -141,7 +159,7 @@ describe('LeanScopeSessionBinding', () => {
           },
           slots: {
             recording: { key: 'selectedRecording', askedIn: 'browse' },
-            question: { key: 'message', askedIn: 'analysis', host: false },
+            question: { key: 'message', askedIn: 'analysis', host: false, legacyTitle: /frage/i },
             brief: { key: 'brief', host: false },
           },
         }),
@@ -535,9 +553,9 @@ describe('LeanScopeSessionBinding', () => {
       expect(binding.stuck()?.wanted).toEqual({ area: 'browse', values: { recording: 'rec-1' } });
     });
 
-    it('gives a value with the option whose form asks for it, and again when asked on its own', async () => {
+    it('gives a value along with an option that names no form, and again when asked on its own', async () => {
       stack.set([HUB, task('ask-recording')]);
-      asks(analysisChoice);
+      asks(legacyAnalysisChoice);
       takeAnswers((answer) => {
         // The session took the option, and asks for its text on its own after all.
         if ('selectedNeed' in answer) asks(messageQuestion);
@@ -549,10 +567,26 @@ describe('LeanScopeSessionBinding', () => {
         { message: 'Warum?' },
       ]);
       expect(binding.settling()).toBe(true);
-      asks(analysisChoice);
+      asks(legacyAnalysisChoice);
       await walk();
       expect(binding.sync()).toBe('in-sync');
       expect(submit).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives a value with the form of an option once: the field asked next is the next question', async () => {
+      stack.set([HUB, task('ask-recording')]);
+      asks(analysisChoice);
+      takeAnswers();
+      void binding.slot('question').set('Warum?');
+      await walk();
+      // The session works on the answer, then asks for the next question in the same task.
+      asks(messageQuestion);
+      await walk();
+      expect(submit.mock.calls.map(([answer]) => answer)).toEqual([
+        { selectedNeed: 'n-q', needInput: { message: 'Warum?' } },
+      ]);
+      expect(binding.slot('question').pending()).toBe(false);
+      expect(binding.slot('question').handing()).toBe(false);
     });
 
     it('holds a value without an area until the session asks for it', async () => {

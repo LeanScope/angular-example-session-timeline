@@ -187,9 +187,11 @@ interface Heading {
   readonly encoders: Readonly<Record<string, Encode | undefined>>;
   /** The slot ids whose value the session took. */
   readonly sent: WritableSignal<ReadonlySet<string>>;
-  /** How each value went in. */
-  readonly sentVia: Map<string, 'field' | 'option'>;
-  /** Slots whose value went along with an option that names no form for it. */
+  /**
+   * Slots whose value went along with an option that names no form for it (an older server):
+   * only these are asked for once more on their own. A value that went in with the option's own
+   * form is with the session; when the task then asks for the field, that is its next question.
+   */
   readonly sentByTitle: Set<string>;
   readonly resent: Set<string>;
   answers: number;
@@ -212,7 +214,7 @@ type Next =
   | { kind: 'blocked' }
   | { kind: 'unavailable'; detail: string }
   | { kind: 'move' }
-  | { kind: 'answer'; question: PendingQuestion; build: () => Record<string, unknown>; slot?: string; via?: 'field' | 'option'; byTitle?: boolean };
+  | { kind: 'answer'; question: PendingQuestion; build: () => Record<string, unknown>; slot?: string; byTitle?: boolean };
 
 /**
  * The two-way binding of an app to its session. The session is the single source of truth:
@@ -602,7 +604,6 @@ export class LeanScopeSessionBinding {
       dest,
       encoders,
       sent: signal<ReadonlySet<string>>(new Set()),
-      sentVia: new Map(),
       sentByTitle: new Set(),
       resent: new Set(),
       answers: 0,
@@ -632,9 +633,10 @@ export class LeanScopeSessionBinding {
     if (ids.length && !unsent.length) {
       // Everything is handed over: done once the session is ready for input again.
       if (state === 'working' || state === 'connecting') return { kind: 'wait' };
-      // A value that went in with an option, while the session asks for it on its own after all.
+      // A value that went along with an option naming no form for it, while the session asks for
+      // it on its own after all (an older server).
       for (const id of ids) {
-        const ask = heading.sentVia.get(id) === 'option' && !heading.resent.has(id) ? this.askOf(id, question) : null;
+        const ask = heading.sentByTitle.has(id) && !heading.resent.has(id) ? this.askOf(id, question) : null;
         if (ask?.via === 'field' && question) {
           heading.resent.add(id);
           // Said to whoever reads `handing`: the value goes in for good now.
@@ -651,7 +653,6 @@ export class LeanScopeSessionBinding {
           kind: 'answer',
           question,
           slot: id,
-          via: ask.via,
           byTitle: ask.byTitle === true,
           build: () => ask.answer(this.encoded(heading, id, ask)),
         };
@@ -703,7 +704,6 @@ export class LeanScopeSessionBinding {
       .submit(answer, { submissionStep: next.question.guid })
       .then((taken) => {
         if (taken && next.slot) {
-          heading.sentVia.set(next.slot, next.via ?? 'field');
           if (next.byTitle) heading.sentByTitle.add(next.slot);
           heading.sent.update((sent) => new Set(sent).add(next.slot!));
           // The value is with the session; what is left is the session's own work.
