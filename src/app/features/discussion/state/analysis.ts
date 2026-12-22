@@ -39,6 +39,27 @@ export function examplesOf(field: AnswerPropertySchema | null | undefined): stri
   return [...new Set(texts.filter(Boolean))];
 }
 
+/** German labels for the tools of the repository's MCP, so the thinking card says what happens. */
+const TOOL_LABELS: Readonly<Record<string, string>> = {
+  query_graphql: 'Aufnahme durchsuchen',
+  search_schema: 'Datenstruktur prüfen',
+  get_platform_context: 'Kontext lesen',
+  get_server_instructions: 'Kontext lesen',
+  read_resource_file: 'Datei lesen',
+};
+
+/**
+ * What a `tool_activity` beat says the session does: a known tool's label, else the tool's own
+ * title, if it has one (the agent server falls back to the tool's name, which is no title).
+ * `null` when there is nothing readable: a raw tool name never shows. Pure.
+ */
+export function activityLabel(tool?: string, title?: string): string | null {
+  const known = tool ? TOOL_LABELS[tool] : undefined;
+  if (known) return known;
+  const own = title?.trim();
+  return own && own !== tool ? own : null;
+}
+
 /**
  * The "Analyse" tab: questions about the recording shown, asked through the hub session's
  * 🔎 Aufnahme befragen task, and the session's qualitative answers (Markdown).
@@ -158,7 +179,7 @@ export class AnalysisState {
     const stop = this.session.onFrame?.((frame) => {
       if (frame.event !== 'tool_activity') return;
       const beat = frame.data as { phase?: string; title?: string; toolName?: string } | null;
-      if (beat?.phase === 'start') this.activity.set(beat.title?.trim() || beat.toolName || null);
+      if (beat?.phase === 'start') this.activity.set(activityLabel(beat.toolName, beat.title));
     });
     if (stop) inject(DestroyRef).onDestroy(stop);
   }

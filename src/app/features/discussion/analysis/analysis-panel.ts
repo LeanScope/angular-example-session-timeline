@@ -1,4 +1,18 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, output, signal, untracked, viewChild } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  effect,
+  inject,
+  output,
+  signal,
+  untracked,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
 import { DsButton, DsIcon, DsMarkdown, DsSkeleton } from '../../../design-system';
 import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
 import { LoadingLine } from '../player/loading-line';
@@ -48,14 +62,14 @@ const INTRO =
         }
 
         @for (turn of answered(); track turn.id) {
-          <article class="card" animate.enter="card-enter">
+          <article #turn class="card" animate.enter="card-enter">
             <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
             <ds-markdown class="answer" [text]="turn.answer ?? ''" />
           </article>
         }
 
         @if (thinking(); as turn) {
-          <div class="thinking" animate.enter="card-enter">
+          <div #turn class="thinking" animate.enter="card-enter">
             <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
             <p class="activity">
               <app-loading-line /> {{ analysis.activity() ?? 'Die Aufnahme wird gelesen' }} …
@@ -153,6 +167,7 @@ const INTRO =
       gap: var(--space-3);
       padding: var(--space-5);
       border-radius: var(--radius-lg);
+      scroll-margin-top: var(--space-5);
     }
     .card {
       border: 1px solid var(--color-border);
@@ -245,6 +260,8 @@ export class AnalysisPanel {
   readonly pickRecording = output<void>();
 
   private readonly askBar = viewChild(AskBar);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly turnCards = viewChildren('turn', { read: ElementRef });
   protected readonly draft = signal('');
   protected readonly examplesOpen = signal(false);
 
@@ -259,6 +276,16 @@ export class AnalysisPanel {
     // Only what it said with a form of its own: a choice's line is about the choice.
     const ask = this.binding.slot(QUESTION_SLOT).ask();
     return (ask?.via === 'field' ? ask.question.question?.trim() : '') || INTRO;
+  });
+
+  /**
+   * The turn the view follows: the question in progress, else the latest answer; `null` when
+   * nothing is shown. By the question while in progress: its id changes when its step comes in.
+   */
+  private readonly latest = computed(() => {
+    const thinking = this.thinking();
+    if (thinking) return `q:${thinking.question}`;
+    return this.answered().at(-1)?.id ?? null;
   });
 
   /** Seconds since the session began to work on the question shown as thinking. */
@@ -282,9 +309,35 @@ export class AnalysisPanel {
       });
     });
     inject(DestroyRef).onDestroy(stop);
+    this.followLatest();
     // Once the welcome is gone, its examples sit in the drawer; with no answers left it is closed.
     effect(() => {
       if (this.welcome()) untracked(() => this.examplesOpen.set(false));
+    });
+  }
+
+  /**
+   * Keeps the latest turn in view. The history first shown (opening the tab, a reload) lands at
+   * its end; after that, a new question and then its answer scroll to their top, so a long answer
+   * reads from its beginning.
+   */
+  private followLatest(): void {
+    let followed: string | null | undefined;
+    afterRenderEffect(() => {
+      const latest = this.latest();
+      const cards = this.turnCards();
+      if (latest === followed) return;
+      const first = !followed;
+      followed = latest;
+      const card = cards.at(-1)?.nativeElement as HTMLElement | undefined;
+      if (latest === null || !card) return;
+      const host = this.host.nativeElement;
+      if (first && this.answered().length > 1) {
+        host.scrollTop = host.scrollHeight;
+        return;
+      }
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      card.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
     });
   }
 

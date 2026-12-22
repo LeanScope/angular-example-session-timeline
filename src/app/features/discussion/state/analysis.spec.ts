@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
-import { AnalysisState, examplesOf, withRecording } from './analysis';
+import { AnalysisState, activityLabel, examplesOf, withRecording } from './analysis';
 import { LeanScopeSessionBinding, provideSessionBinding } from '../../../leanscope/binding/session-binding';
 import { DiscussionService } from './discussion.service';
 import { DISCUSSION_BINDING } from './session-areas';
@@ -28,6 +28,15 @@ describe('examplesOf', () => {
     expect(examplesOf({ type: 'array', items: { type: 'string', examples: ['Wo?'] } })).toEqual(['Wo?']);
     expect(examplesOf({ type: 'string' })).toEqual([]);
     expect(examplesOf(null)).toEqual([]);
+  });
+});
+
+describe('activityLabel', () => {
+  it('names a known tool in German, keeps a real title, and never shows a raw tool name', () => {
+    expect(activityLabel('query_graphql', 'query_graphql')).toBe('Aufnahme durchsuchen');
+    expect(activityLabel('fetch_quotes', ' Zitate holen ')).toBe('Zitate holen');
+    expect(activityLabel('fetch_quotes', 'fetch_quotes')).toBeNull();
+    expect(activityLabel()).toBeNull();
   });
 });
 

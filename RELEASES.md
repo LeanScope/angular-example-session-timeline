@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.23.2 — 2026-12-22
+
+- Fix: the Analyse tab's thinking card showed raw tool names ("query_graphql …"). It now says
+  what happens in German ("Aufnahme durchsuchen", "Datenstruktur prüfen", …). A tool that is
+  not known shows its own title if it has one, else "Die Aufnahme wird gelesen"
+  (`activityLabel`).
+- Fix: the Analyse tab now follows the latest turn. A new question and then its answer scroll to
+  their top, so a long answer reads from its beginning. A history opened with the tab or after a
+  reload lands at its end.
+
 ## 0.23.1 — 2026-12-22
 
 - Fix: the header LED said "Demo" in the hub as soon as a recording was on the page, though a
