@@ -1,12 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
-import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { DsButton, DsIcon, DsMarkdown } from '../../../design-system';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, output, signal, untracked, viewChild } from '@angular/core';
+import { DsButton, DsIcon, DsMarkdown, DsSkeleton } from '../../../design-system';
 import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
+import { LoadingLine } from '../player/loading-line';
 import { AnalysisState } from '../state/analysis';
 import { QUESTION_SLOT } from '../state/session-areas';
-import { BusyLine } from '../ui/busy-line';
+import { AskBar } from './ask-bar';
+import { ExampleCards } from './example-cards';
+import { ExamplesDrawer } from './examples-drawer';
 
-/** Said above the questions when the session says nothing of its own. */
+/** Said under the welcome when the session says nothing of its own. */
 const INTRO =
   'Frag nach Themen, Stimmungen oder einzelnen Personen. Die Antworten stützen sich auf Zitate aus der Aufnahme.';
 
@@ -14,11 +16,16 @@ const INTRO =
  * The "Analyse" tab: ask questions about the recording picked and read the session's
  * qualitative answers (themes and quotes, no charts). Driven by the hub session's
  * 🔎 Aufnahme befragen task (`AnalysisState` and the session binding, both provided by the page).
+ *
+ * Laid out as the Fragen tab of the mindline data dashboard: one centred reading column, a
+ * welcome with example questions while nothing is asked, a card per answer, a card while the
+ * session works on one, and the field at the bottom with "Beispielfragen" and
+ * "Verlauf leeren / wiederherstellen" above it.
  */
 @Component({
   selector: 'app-analysis-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, DsButton, DsIcon, DsMarkdown, BusyLine],
+  imports: [DsButton, DsIcon, DsMarkdown, DsSkeleton, LoadingLine, AskBar, ExampleCards, ExamplesDrawer],
   template: `
     @if (!analysis.recording() && !inTask()) {
       <!-- No recording known, and the session is not in the task: one is picked first. A session
@@ -29,96 +36,143 @@ const INTRO =
         <button ds-button variant="secondary" type="button" (click)="pickRecording.emit()">Aufnahme wählen</button>
       </div>
     } @else {
-      <header>
-        <h2>Fragen zur Aufnahme</h2>
-        <p class="intro">{{ intro() }}</p>
-      </header>
+      <div class="stream" aria-live="polite">
+        @if (welcome()) {
+          <div class="welcome">
+            <h1>Was möchtest du über die Aufnahme herausfinden?</h1>
+            <p>{{ intro() }}</p>
+            @if (analysis.examples().length) {
+              <app-example-cards [examples]="analysis.examples()" [enabled]="analysis.canAsk()" (pick)="useExample($event)" />
+            }
+          </div>
+        }
 
-      @if (analysis.turns().length) {
-        <ol class="turns" aria-live="polite">
-          @for (turn of analysis.turns(); track $index) {
-            <li>
-              <p class="question">{{ turn.question }}</p>
-              @if (turn.answer; as answer) {
-                <ds-markdown class="answer" [text]="answer" />
-              } @else {
-                <app-busy-line label="Die Aufnahme wird gelesen …" />
-              }
-            </li>
-          }
-        </ol>
-      }
+        @for (turn of answered(); track turn.id) {
+          <article class="card" animate.enter="card-enter">
+            <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
+            <ds-markdown class="answer" [text]="turn.answer ?? ''" />
+          </article>
+        }
 
-      @if (entering()) {
-        <app-busy-line label="Einen Moment …" />
-      }
+        @if (thinking(); as turn) {
+          <div class="thinking" animate.enter="card-enter">
+            <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
+            <p class="activity">
+              <app-loading-line /> {{ analysis.activity() ?? 'Die Aufnahme wird gelesen' }} …
+              <span class="elapsed">{{ elapsed() }} s</span>
+            </p>
+            <ds-skeleton />
+          </div>
+        }
+      </div>
 
-      <form (submit)="$event.preventDefault(); send()">
-        <label for="analysis-question">Deine Frage</label>
-        <textarea
-          id="analysis-question"
-          rows="3"
-          [formControl]="question"
-          [attr.maxlength]="analysis.maxLength()"
-          placeholder="Wie haben die Teilnehmenden Kampagne 2 erlebt?"
-          (keydown.enter)="onEnter($event)"
-        ></textarea>
-        <div class="actions">
-          <span class="count">{{ question.value.length }} / {{ analysis.maxLength() }}</span>
-          <button ds-button type="submit" [disabled]="!canSend()">
-            <ds-icon name="send" /> Fragen
-          </button>
+      <div class="ask">
+        @if (examplesOpen()) {
+          <app-examples-drawer
+            class="examples"
+            animate.enter="card-enter"
+            [examples]="analysis.examples()"
+            [enabled]="analysis.canAsk()"
+            (pick)="useExample($event)"
+            (closed)="examplesOpen.set(false)"
+          />
+        }
+        <div class="ask-tools">
+          <div class="tools-start">
+            @if (!welcome() && analysis.examples().length) {
+              <button ds-button variant="secondary" size="sm" type="button" [attr.aria-expanded]="examplesOpen()"
+                (click)="examplesOpen.set(!examplesOpen())">
+                <ds-icon name="spark" /> Beispielfragen
+              </button>
+            }
+          </div>
+          <div class="tools-center">
+            @if (analysis.canRestore()) {
+              <button ds-button variant="ghost" size="sm" type="button"
+                title="Die eben entfernten Antworten wieder anzeigen" (click)="analysis.restore()">
+                <ds-icon name="refresh" /> Verlauf wiederherstellen
+              </button>
+            } @else if (analysis.canClear()) {
+              <button ds-button variant="ghost" size="sm" type="button"
+                title="Alle Antworten aus dem Verlauf entfernen" (click)="clear()">
+                <ds-icon name="trash" /> Verlauf leeren
+              </button>
+            }
+          </div>
         </div>
-      </form>
+        <app-ask-bar [(text)]="draft" [enabled]="analysis.canAsk()" [max]="analysis.maxLength()" (ask)="send($event)" />
+      </div>
     }
   `,
   styles: `
     :host {
-      display: grid;
-      align-content: start;
+      display: flex;
+      flex: 1;
+      flex-direction: column;
       gap: var(--space-5);
-      width: min(48rem, 100%);
-      margin-inline: auto;
-      padding: var(--space-6) var(--space-5);
+      min-height: 0;
       overflow: auto;
+      padding: var(--space-6) clamp(var(--space-5), 5vw, var(--space-8)) 0;
+    }
+    :host > * {
+      width: 100%;
+      max-width: 52rem;
+      margin-inline: auto;
     }
     .empty {
       display: grid;
       justify-items: center;
       gap: var(--space-3);
-      padding-block: var(--space-8, 4rem);
+      padding-block: var(--space-8);
       color: var(--color-muted);
       text-align: center;
     }
-    header {
-      display: grid;
-      gap: var(--space-2);
-    }
-    h2,
-    p {
+    .empty p {
       margin: 0;
     }
-    .intro {
+    .stream {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-5);
+    }
+    .welcome {
+      padding-top: var(--space-6);
+    }
+    .welcome h1 {
+      margin: 0 0 var(--space-2);
+      font-size: var(--text-xl);
+      letter-spacing: -0.01em;
+    }
+    .welcome p {
+      margin: 0 0 var(--space-5);
       color: var(--color-muted);
     }
-    .turns {
-      display: grid;
-      gap: var(--space-5);
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .turns li {
+    .card,
+    .thinking {
       display: grid;
       gap: var(--space-3);
+      padding: var(--space-5);
+      border-radius: var(--radius-lg);
     }
-    .question {
-      justify-self: end;
-      max-width: 85%;
-      padding: var(--space-2) var(--space-3);
-      border-radius: var(--radius-md, 0.75rem);
-      background: var(--color-surface-sunken);
-      font-weight: 600;
+    .card {
+      border: 1px solid var(--color-border);
+      background: var(--color-surface);
+      box-shadow: var(--elevation-1);
+    }
+    .thinking {
+      border: 1px dashed var(--color-border);
+    }
+    .q {
+      display: flex;
+      gap: var(--space-2);
+      align-items: center;
+      margin: 0;
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+    }
+    .q ds-icon {
+      flex: none;
+      color: var(--color-accent);
     }
     .answer {
       display: block;
@@ -129,53 +183,77 @@ const INTRO =
       border-left: 3px solid var(--color-border);
       color: var(--color-muted);
     }
-    form {
-      display: grid;
-      gap: var(--space-2);
-    }
-    label {
-      font-size: var(--text-sm);
-      color: var(--color-muted);
-    }
-    textarea {
-      width: 100%;
-      resize: vertical;
-      font: inherit;
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-sm);
-      background: var(--color-surface, transparent);
-      color: inherit;
-    }
-    .actions {
+    .activity {
       display: flex;
+      gap: var(--space-2);
       align-items: center;
-      justify-content: space-between;
-      gap: var(--space-3);
+      margin: 0;
+      color: var(--color-accent);
+      font-size: var(--text-sm);
+      font-weight: 600;
     }
-    .count {
-      font-size: var(--text-xs);
+    .activity app-loading-line {
+      height: 1em;
+    }
+    .elapsed {
+      margin-left: auto;
       color: var(--color-muted);
       font-variant-numeric: tabular-nums;
+      font-weight: 400;
+    }
+    .ask {
+      position: sticky;
+      bottom: 0;
+      margin-top: auto;
+      padding: var(--space-4) 0 var(--space-5);
+      background: linear-gradient(to bottom, transparent, var(--color-bg) 35%);
+    }
+    .ask-tools {
+      /* Three columns, so the middle button stays centred whether or not the others show. */
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: var(--space-2);
+      align-items: center;
+      margin-bottom: var(--space-2);
+    }
+    .examples {
+      margin-bottom: var(--space-3);
+    }
+    .card-enter {
+      animation: card-enter var(--motion-slow) var(--ease-spring);
+    }
+    @keyframes card-enter {
+      from {
+        opacity: 0;
+        transform: translateY(var(--space-4)) scale(0.98);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card-enter {
+        animation: none;
+      }
     }
   `,
 })
 export class AnalysisPanel {
   private readonly binding = inject(LeanScopeSessionBinding);
   protected readonly analysis = inject(AnalysisState);
-  private readonly session = this.binding.session;
   /** The session runs the analysis task. */
   protected readonly inTask = computed(() => this.binding.sessionArea() === 'analysis');
 
   /** No recording is picked yet: the page opens its recordings to pick from. */
   readonly pickRecording = output<void>();
 
-  protected readonly question = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  private readonly askBar = viewChild(AskBar);
+  protected readonly draft = signal('');
+  protected readonly examplesOpen = signal(false);
 
-  /** The session is on its way into the task (it does not run yet). */
-  protected readonly entering = computed(
-    () => (!this.inTask() || (this.binding.syncing() && !this.binding.settling())) && !this.analysis.waiting(),
-  );
+  /** The answers that came. */
+  protected readonly answered = computed(() => this.analysis.turns().filter((t) => t.answer !== null));
+  /** The question the session works on, if any. */
+  protected readonly thinking = computed(() => this.analysis.turns().find((t) => t.answer === null) ?? null);
+  /** Nothing is asked yet (or the history was cleared): the welcome shows. */
+  protected readonly welcome = computed(() => !this.analysis.turns().length);
   /** What the task said when it asked for the first question (its script), else a hint. */
   protected readonly intro = computed(() => {
     // Only what it said with a form of its own: a choice's line is about the choice.
@@ -183,21 +261,47 @@ export class AnalysisPanel {
     return (ask?.via === 'field' ? ask.question.question?.trim() : '') || INTRO;
   });
 
-  protected canSend(): boolean {
-    return this.analysis.canAsk() && !!this.question.value.trim();
+  /** Seconds since the session began to work on the question shown as thinking. */
+  protected readonly elapsed = signal(0);
+
+  constructor() {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stop = () => {
+      if (timer !== undefined) clearInterval(timer);
+      timer = undefined;
+    };
+    effect(() => {
+      // By its question: it keeps its time when its step comes in and its id changes.
+      const id = this.thinking()?.question;
+      untracked(() => {
+        stop();
+        this.elapsed.set(0);
+        if (id === undefined) return;
+        const start = Date.now();
+        timer = setInterval(() => this.elapsed.set(Math.round((Date.now() - start) / 1000)), 1000);
+      });
+    });
+    inject(DestroyRef).onDestroy(stop);
+    // Once the welcome is gone, its examples sit in the drawer; with no answers left it is closed.
+    effect(() => {
+      if (this.welcome()) untracked(() => this.examplesOpen.set(false));
+    });
   }
 
-  /** Enter sends, Shift+Enter breaks the line. */
-  protected onEnter(event: Event): void {
-    if ((event as KeyboardEvent).shiftKey) return;
-    event.preventDefault();
-    this.send();
+  /** An example goes into the field, not to the session: it can still be changed. */
+  protected useExample(text: string): void {
+    this.draft.set(text);
+    this.examplesOpen.set(false);
+    this.askBar()?.focus();
   }
 
-  protected async send(): Promise<void> {
-    if (!this.canSend()) return;
-    const text = this.question.value;
-    this.question.setValue('');
-    if (!(await this.analysis.ask(text))) this.question.setValue(text);
+  protected clear(): void {
+    this.examplesOpen.set(false);
+    this.analysis.clear();
+  }
+
+  protected async send(text: string): Promise<void> {
+    this.examplesOpen.set(false);
+    if (!(await this.analysis.ask(text))) this.draft.set(text);
   }
 }

@@ -1,40 +1,33 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
-import { AnalysisState, answerAfter, withRecording } from './analysis';
+import { AnalysisState, examplesOf, withRecording } from './analysis';
 import { LeanScopeSessionBinding, provideSessionBinding } from '../../../leanscope/binding/session-binding';
 import { DiscussionService } from './discussion.service';
 import { DISCUSSION_BINDING } from './session-areas';
 
-const human = (line: string) => ({ actorSymbolRef: 'human', line });
-const agent = (line: string) => ({ actorSymbolRef: 'agent-1', line });
-
-describe('answerAfter', () => {
-  it('is the first agent line after the question, never a form answer', () => {
-    const steps = [agent('Was möchtest du wissen?'), human('{"message":"Wer?"}'), agent('{"kind":"review"}'), agent('**Maren** spricht viel.')];
-    expect(answerAfter(steps, 1)).toBe('**Maren** spricht viel.');
-  });
-
-  it('still is that answer once the session waits on its next question (a human step with no line)', () => {
-    const steps = [human('{"selectedNeed":"need-ask"}'), agent('**Maren** spricht viel.'), human('')];
-    expect(answerAfter(steps, 1)).toBe('**Maren** spricht viel.');
-  });
-
-  it('is not the answer to the next question', () => {
-    const steps = [human('{"message":"Wer?"}'), human('{"message":"Und Karl?"}'), agent('Karl schweigt.')];
-    expect(answerAfter(steps, 1, 1)).toBeNull();
-    expect(answerAfter(steps, 2)).toBe('Karl schweigt.');
-  });
-
-  it('is null while no answer has come', () => {
-    expect(answerAfter([agent('Hallo'), human('{"message":"Wer?"}')], 1)).toBeNull();
-  });
-});
+let n = 0;
+const human = (line: string) => ({ guid: `h${++n}`, actorSymbolRef: 'human', line });
+const agent = (line: string) => ({ guid: `a${++n}`, actorSymbolRef: 'agent-1', line });
+const withNote = (text: string) => `${text}\n\n(selectedRecording: rec-1)`;
+const fieldLine = (text: string) => JSON.stringify({ message: withNote(text) });
+const optionLine = (text: string) => JSON.stringify({ selectedNeed: 'need-ask', needInput: { message: withNote(text) } });
+/** The turns without their ids. */
+const qa = (analysis: AnalysisState) => analysis.turns().map(({ question, answer }) => ({ question, answer }));
 
 describe('withRecording (workaround)', () => {
   it('names the recording after the question, and leaves it alone without one', () => {
     expect(withRecording('Wer?', 'rec-1')).toBe('Wer?\n\n(selectedRecording: rec-1)');
     expect(withRecording('Wer?', null)).toBe('Wer?');
+  });
+});
+
+describe('examplesOf', () => {
+  it('reads the field’s examples, or its items’, as texts', () => {
+    expect(examplesOf({ type: 'string', examples: ['Wer?', ' Wer? ', 3, ''] })).toEqual(['Wer?']);
+    expect(examplesOf({ type: 'array', items: { type: 'string', examples: ['Wo?'] } })).toEqual(['Wo?']);
+    expect(examplesOf({ type: 'string' })).toEqual([]);
+    expect(examplesOf(null)).toEqual([]);
   });
 });
 
@@ -44,10 +37,11 @@ describe('AnalysisState', () => {
   const error = signal<string | null>(null);
   const state = signal('asking');
   const values = signal<Record<string, unknown>>({});
-  const steps = signal<{ actorSymbolRef: string | null; line: string }[]>([]);
+  const steps = signal<{ guid: string; actorSymbolRef: string | null; line: string }[]>([]);
   const submit = vi.fn(async (_answer: Record<string, unknown>, _options?: unknown) => true);
   const session = {
     choreoStack: stack, pendingQuestion, error, submit, steps, state, values, moveSupported: signal(false),
+    session: signal({ sessionToken: 'token-1' }),
     addressChoreo: signal<string | null>(null), takeAddressChoreo: () => null,
   };
   const messageAsk: PendingQuestion = {
@@ -123,12 +117,12 @@ describe('AnalysisState', () => {
       { message: 'Wer spricht am meisten?\n\n(selectedRecording: rec-1)' },
       { submissionStep: 'ask-step' },
     );
-    expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
+    expect(qa(analysis)).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
     expect(analysis.waiting()).toBe(true);
     expect(analysis.canAsk()).toBe(false);
 
-    steps.update((list) => [...list, human('{"message":"Wer spricht am meisten?"}'), agent('Vor allem **Maren**.')]);
-    expect(analysis.turns()[0].answer).toBe('Vor allem **Maren**.');
+    steps.update((list) => [...list, human(fieldLine('Wer spricht am meisten?')), agent('Vor allem **Maren**.')]);
+    expect(qa(analysis)).toEqual([{ question: 'Wer spricht am meisten?', answer: 'Vor allem **Maren**.' }]);
     // The session asks again: the next question can go in.
     pendingQuestion.set(choiceAsk);
     state.set('asking');
@@ -173,16 +167,16 @@ describe('AnalysisState', () => {
       );
       // The option had no form, so the task invites and asks for the text itself: it goes in once
       // more, and the invitation is not taken for the answer.
-      steps.update((list) => [...list, human('{"selectedNeed":"need-ask"}'), agent('Stell gerne eine Frage zur gewählten Aufnahme.')]);
-      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
+      steps.update((list) => [...list, human(optionLine('Wer spricht am meisten?')), agent('Stell gerne eine Frage zur gewählten Aufnahme.')]);
+      expect(qa(analysis)).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
       pendingQuestion.set(messageAsk);
       state.set('asking');
       await walk();
       expect(submit).toHaveBeenLastCalledWith({ message: text }, { submissionStep: 'ask-step' });
       expect(submit).toHaveBeenCalledTimes(2);
-      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
-      steps.update((list) => [...list, human('{"message":"Wer spricht am meisten?"}'), agent('Vor allem **Maren**.')]);
-      expect(analysis.turns()).toEqual([{ question: 'Wer spricht am meisten?', answer: 'Vor allem **Maren**.' }]);
+      expect(qa(analysis)).toEqual([{ question: 'Wer spricht am meisten?', answer: null }]);
+      steps.update((list) => [...list, human(fieldLine('Wer spricht am meisten?')), agent('Vor allem **Maren**.')]);
+      expect(qa(analysis)).toEqual([{ question: 'Wer spricht am meisten?', answer: 'Vor allem **Maren**.' }]);
     });
 
     it('leaves the task by its "Zurück" option', async () => {
@@ -219,19 +213,75 @@ describe('AnalysisState', () => {
     );
     expect(submit).toHaveBeenCalledTimes(1);
 
-    steps.update((list) => [...list, human('{"message":"…"}'), agent('**Sandra** mag die Zwei.')]);
-    expect(analysis.turns()).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: '**Sandra** mag die Zwei.' }]);
+    steps.update((list) => [...list, human(optionLine('Wer fand die Plakate am besten?')), agent('**Sandra** mag die Zwei.')]);
+    expect(qa(analysis)).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: '**Sandra** mag die Zwei.' }]);
   });
 
-  it('starts a new conversation when the session holds another recording', async () => {
+  it('shows the questions of the recording picked, and those of another again when it is back', async () => {
     const analysis = TestBed.inject(AnalysisState);
     const asked = analysis.ask('Wer?');
     await walk();
     await asked;
+    steps.update((list) => [...list, human(fieldLine('Wer?')), agent('**Maren**.')]);
     expect(analysis.turns()).toHaveLength(1);
     values.set({ selectedRecording: 'rec-2' });
     TestBed.tick();
     expect(analysis.turns()).toEqual([]);
+    values.set({ selectedRecording: 'rec-1' });
+    expect(qa(analysis)).toEqual([{ question: 'Wer?', answer: '**Maren**.' }]);
+  });
+
+  describe('Verlauf leeren', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      steps.update((list) => [...list, human(fieldLine('Wer?')), agent('**Maren**.'), human(fieldLine('Und Karl?')), agent('Karl schweigt.')]);
+    });
+
+    it('hides the answers, and brings them back until the next answer comes', () => {
+      const analysis = TestBed.inject(AnalysisState);
+      expect(analysis.canClear()).toBe(true);
+      analysis.clear();
+      TestBed.tick();
+      expect(analysis.turns()).toEqual([]);
+      expect(analysis.canRestore()).toBe(true);
+      expect(analysis.canClear()).toBe(false);
+
+      analysis.restore();
+      TestBed.tick();
+      expect(qa(analysis).map((t) => t.question)).toEqual(['Wer?', 'Und Karl?']);
+      expect(analysis.canRestore()).toBe(false);
+
+      analysis.clear();
+      TestBed.tick();
+      steps.update((list) => [...list, human(fieldLine('Wo?')), agent('Im Studio.')]);
+      TestBed.tick();
+      expect(qa(analysis)).toEqual([{ question: 'Wo?', answer: 'Im Studio.' }]);
+      expect(analysis.canRestore()).toBe(false);
+    });
+
+    it('keeps them hidden for the session after a reload', () => {
+      TestBed.inject(AnalysisState).clear();
+      TestBed.tick();
+      expect(JSON.parse(localStorage.getItem('behavior-timeline.analysis.hidden.token-1')!)).toHaveLength(2);
+
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideSessionBinding(DISCUSSION_BINDING), AnalysisState, { provide: DiscussionService, useValue: { session } }],
+      });
+      const reloaded = TestBed.inject(AnalysisState);
+      TestBed.tick();
+      expect(reloaded.turns()).toEqual([]);
+    });
+  });
+
+  it('offers the examples the task’s field names', () => {
+    const analysis = TestBed.inject(AnalysisState);
+    expect(analysis.examples()).toEqual([]);
+    pendingQuestion.set({
+      ...messageAsk,
+      schema: { type: 'object', properties: { message: { type: 'string', examples: ['Wer spricht am meisten?'] } } },
+    });
+    expect(analysis.examples()).toEqual(['Wer spricht am meisten?']);
   });
 
   it('drops the question when the session does not take it', async () => {

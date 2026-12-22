@@ -1,5 +1,23 @@
 # Release notes
 
+## 0.23.0 — 2026-12-22
+
+The "Analyse" tab now works like the "Fragen" tab of the mindline data dashboard.
+
+- Layout: one centred reading column. A welcome screen ("Was möchtest du über die Aufnahme
+  herausfinden?") shows while nothing is asked, with example questions. Each answer is a card.
+  While the session works on a question, a card shows what it is doing and the seconds that have
+  passed. The field sits at the bottom: one line that grows, the characters left, a send button.
+- "Verlauf leeren" hides the answers shown, and "Verlauf wiederherstellen" brings them back until
+  the next answer comes. The session is not touched. The hidden answers are
+  kept per session in localStorage.
+- The history is read from the session's steps (`analysisExchanges`), not kept on the page: every
+  window shows the same answers, a reload keeps them, and going back to a recording shows its
+  questions again.
+- "Beispielfragen": the example questions are the `examples` of the field the task asks for
+  (JSON Schema, a parameter of the 🧩 Facet type from agent server 0.213.0). Set them on the
+  question step's Message facet. Without them the welcome shows no cards.
+
 ## 0.22.2 — 2026-12-22
 
 - The agent server renamed the header that names the question an answer is for, before its

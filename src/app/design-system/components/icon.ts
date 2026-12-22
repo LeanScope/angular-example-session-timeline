@@ -6,6 +6,7 @@ const PATHS: Record<string, string> = {
   pin: 'M12 17v4M8 3h8l-1 6 3 3H6l3-3-1-6z',
   unpin: 'M12 17v4M8 3h8l-1 6 3 3H6l3-3-1-6zM4 4l16 16',
   close: 'M6 6l12 12M18 6L6 18',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   'panel-left-close': 'M3 4h18v16H3zM9 4v16M16 9l-3 3 3 3',
   'panel-left-open': 'M3 4h18v16H3zM9 4v16M14 9l3 3-3 3',
   'panel-right-close': 'M3 4h18v16H3zM15 4v16M8 9l3 3-3 3',
