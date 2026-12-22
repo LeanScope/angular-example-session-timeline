@@ -342,6 +342,11 @@ export class DiscussionPage implements OnInit {
     if (!this.inHub()) return this.localView();
     return this.binding.screenArea() === 'analysis' ? 'analysis' : 'discussion';
   });
+  /**
+   * The hub's tabs show once a recording is on the page: before, there is nothing to discuss or
+   * analyse. In the analysis they stay, so there is a way back to the discussion.
+   */
+  protected readonly hubTabs = computed(() => !!this.shownRecording() || this.view() === 'analysis');
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 

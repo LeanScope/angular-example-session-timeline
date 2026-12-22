@@ -19,16 +19,19 @@
   <!-- The first level: the discussion, or its analysis. The recording shown is named, and
        closed, in the shell's breadcrumb. -->
   @if (inHub()) {
-    <!-- In the hub the tabs are areas of the session: marked where it is (or is on its way to),
-         closed while the session offers no way there, and a click sends the session. -->
-    <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
-      <button type="button" lsArea="home" [lsAreaAlso]="['browse', 'play', 'comment']">
-        <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
-      </button>
-      <button type="button" lsArea="analysis">
-        <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
-      </button>
-    </nav>
+    <!-- No tabs before a recording is on the page: there is nothing to discuss or analyse. -->
+    @if (hubTabs()) {
+      <!-- In the hub the tabs are areas of the session: marked where it is (or is on its way to),
+           closed while the session offers no way there, and a click sends the session. -->
+      <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
+        <button type="button" lsArea="home" [lsAreaAlso]="['browse', 'play', 'comment']">
+          <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+        </button>
+        <button type="button" lsArea="analysis">
+          <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+        </button>
+      </nav>
+    }
   } @else {
     <nav class="tabs" aria-label="Ansicht">
       <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">

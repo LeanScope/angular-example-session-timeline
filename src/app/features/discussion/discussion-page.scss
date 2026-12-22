@@ -20,6 +20,11 @@
   z-index: 30;
 }
 
+// Nothing in the header (the hub's tiles, before a recording is picked): no empty bar.
+.top:not(:has(button, ds-status)) {
+  display: none;
+}
+
 .sidebar-toggle {
   grid-column: 1;
   justify-self: start;
