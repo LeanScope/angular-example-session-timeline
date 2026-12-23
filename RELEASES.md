@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.23.4 — 2026-12-23
+
+Aligned with agent server 0.216.0.
+
+- Fix: a file the session kept is offered again instead of being dropped. Since agent server
+  0.215.0 a step whose Inventory slot says `default = {{keptInput}}` is asked in every run,
+  pre-filled with the kept file's URL (the deck upload in repository 2449). The generic form
+  (`ls-pending-step-form`) emptied every file field, so the kept file could not be kept and a
+  required field blocked sending. It now starts with the kept file, shows its name
+  ("Kept: praesentation.pptx"), and sends the URL unchanged unless another file is picked.
+- `fileNameFromUrl` (`answer-fields.ts`) reads a stored file's name from its URL, by the
+  server's `<id>-<name>` rule. A file kept before 0.215.0 shows its id.
+- Checked, no change needed: forms pre-filled from an authored facet `default` (0.215.0) arrive
+  as `prefill`, which the app already reads. A need's form now belongs to the need (authoring
+  convention of 2026-12-23) and arrives as the option's `inputSchema`, answered as `needInput`,
+  which the session binding already handles (0.23.3). The app only ever submits JSON objects, so
+  the `400 not-a-json-object` refusal (0.214.0) never applies. The removed facet keyword
+  `askAgain` was never read by the app.
+
 ## 0.23.3 — 2026-12-22
 
 - Fix: the Analyse tab could stay on "Aufnahme durchsuchen …" while the session had already

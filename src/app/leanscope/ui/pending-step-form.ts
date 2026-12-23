@@ -10,7 +10,8 @@ import {
 } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import type { PendingQuestion } from '../agent-server.types';
-import { answerFields, toAnswer, type AnswerField } from '../answer-fields';
+import { answerFields, fileNameFromUrl, toAnswer, type AnswerField } from '../answer-fields';
+import { parsePendingRef } from '../pending-uploads';
 import { LeanScopeSessionService } from '../leanscope-session.service';
 
 /** The form for the question a session asks right now. Emits the answer object on submit. */
@@ -57,6 +58,9 @@ import { LeanScopeSessionService } from '../leanscope-session.service';
                 [multiple]="!!field.multiple"
                 (change)="pickFiles(field, $event)"
               />
+              @if (keptFiles(field); as kept) {
+                <small class="kept">Kept: {{ kept }}. Pick a file to replace it.</small>
+              }
             }
             @case ('choice') {
               <select [formControlName]="field.key">
@@ -143,6 +147,18 @@ export class PendingStepForm {
   protected readonly fields = computed(() => answerFields(this.question()));
   protected readonly form = computed(() => buildForm(this.fields()));
   protected readonly formError = signal<string | null>(null);
+
+  /**
+   * The names of the files a file field holds that were not picked here: the kept file the
+   * session pre-filled (agent server 0.215.0). Empty once a file is picked.
+   */
+  protected keptFiles(field: AnswerField): string {
+    const value = this.form().controls[field.key]?.value;
+    return (Array.isArray(value) ? value : [])
+      .filter((v): v is string => typeof v === 'string' && !parsePendingRef(v))
+      .map(fileNameFromUrl)
+      .join(', ');
+  }
 
   /** A file is not sent with the answer: it is parked, and the answer carries its ref. */
   protected pickFiles(field: AnswerField, event: Event): void {

@@ -152,11 +152,32 @@ function kindOf(property: AnswerPropertySchema): AnswerFieldKind {
 }
 
 function initialValue(kind: AnswerFieldKind, value: unknown): unknown {
-  if (kind === 'file') return [];
+  // A file the session pre-filled (a kept file, agent server 0.215.0) stays the answer until
+  // another file is picked: its URL is submitted unchanged.
+  if (kind === 'file')
+    return (Array.isArray(value) ? value : [value]).filter(
+      (v): v is string => typeof v === 'string' && v !== '',
+    );
   if (kind === 'json') return value === undefined ? '' : JSON.stringify(value, null, 2);
   if (kind === 'boolean') return Boolean(value);
   if (kind === 'choice') return value ?? null;
   return value ?? '';
+}
+
+/**
+ * The name of a stored file, read from its URL (agent server 0.215.0, `fileNameFromUrl` in its
+ * `src/shared/schema/file-fields.ts`). Every store keys a file `<id>-<name>` in the last segment,
+ * and the URL is all a form holds for a file. A file kept before names were added shows its id.
+ */
+export function fileNameFromUrl(url: string): string {
+  const last = url.split('/').pop() ?? url;
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {
+    // A malformed escape: show the segment as it is.
+  }
+  return decoded.replace(/^[0-9a-f-]{36}-/i, '');
 }
 
 function humanize(key: string): string {

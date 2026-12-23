@@ -81,4 +81,22 @@ describe('PendingStepForm', () => {
     expect(parkFile).toHaveBeenCalledWith(file);
     expect(answers).toEqual([{ document: 'pending://1/leitfaden.md' }]);
   });
+
+  it('offers a kept file and sends it unchanged until another is picked', async () => {
+    const url = '/api/v1/files/leanscope/c1740c2b-0000-4000-8000-000000000000-praesentation.pptx';
+    const { el, answers } = await render({
+      guid: 'h4',
+      schema: { properties: { deck: { type: 'string', format: 'data-url' } } },
+      fieldKeys: ['deck'],
+      required: ['deck'],
+      prefill: { deck: url },
+    });
+    expect(el.querySelector('.kept')?.textContent).toContain('praesentation.pptx');
+
+    const button = el.querySelector('button') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    button.click();
+    expect(answers).toEqual([{ deck: url }]);
+  });
 });
+
