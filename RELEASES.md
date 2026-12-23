@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.23.6 — 2026-12-23
+
+- Fix: "Zum nächsten Kommentar" skipped a comment at the cursor, so a comment at 0:00 could not
+  be reached with the cursor at the start. A commented phrase that starts at the cursor now counts
+  as the next one, unless the button just landed on it.
+
 ## 0.23.5 — 2026-12-23
 
 - Fix: the Analyse tab's card could keep saying "Die Aufnahme wird gelesen …" while the support

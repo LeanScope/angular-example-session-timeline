@@ -236,14 +236,21 @@ export class MultitrackTimeline {
       .map((c) => ({ time: c.start, guid: c.guid }))
       .sort((a, b) => a.time - b.time);
   });
-  /** The next commented phrase after the cursor (the time selected), if any. */
-  protected readonly nextComment = computed(() => {
-    const cursor = this.ui.cursorTime();
-    const next = this.commentTimes().find((c) => c.time > cursor + 0.01);
-    return next ? { ...next, clock: clockLabel(next.time) } : null;
-  });
   /** The phrase "Zum nächsten Kommentar" landed on: its comments show like a pill's tooltip. */
   private readonly commentPeekGuid = signal<string | null>(null);
+  /**
+   * The next commented phrase from the cursor (the time selected) on, if any. One that starts at
+   * the cursor counts too (a comment at 0:00 with the cursor at 0:00), unless the button just
+   * landed on it.
+   */
+  protected readonly nextComment = computed(() => {
+    const cursor = this.ui.cursorTime();
+    const landed = this.commentPeekGuid();
+    const next = this.commentTimes().find(
+      (c) => c.time > cursor + 0.01 || (c.time >= cursor - 0.01 && c.guid !== landed),
+    );
+    return next ? { ...next, clock: clockLabel(next.time) } : null;
+  });
   protected readonly commentPeek = computed(() => {
     const guid = this.commentPeekGuid();
     const frame = this.frame();
