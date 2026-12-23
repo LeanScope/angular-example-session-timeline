@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.23.5 — 2026-12-23
+
+- Fix: the Analyse tab's card could keep saying "Die Aufnahme wird gelesen …" while the support
+  widget already showed the answer. The card looked for the answer from the step count at the
+  moment the question went in. When the session had just moved into the analysis, the server
+  took the abandoned prompt out of the record only after that (its `DELETE` frame came late).
+  Every later step then moved up one place, and the answer sat just before where the card looked.
+  The card now remembers which steps were there (by guid) instead of how many, so a step leaving
+  the record no longer hides the answer (`answerAfter`, `AnalysisState`).
+
 ## 0.23.4 — 2026-12-23
 
 Aligned with agent server 0.216.0.

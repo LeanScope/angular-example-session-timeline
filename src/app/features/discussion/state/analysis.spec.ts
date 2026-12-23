@@ -226,6 +226,29 @@ describe('AnalysisState', () => {
     expect(qa(analysis)).toEqual([{ question: 'Wer fand die Plakate am besten?', answer: '**Sandra** mag die Zwei.' }]);
   });
 
+  it('shows the answer although a step before it leaves the record after the question went in', async () => {
+    const analysis = TestBed.inject(AnalysisState);
+    // The hub's prompt a move abandoned is still on the page; the task asks in its own step.
+    const abandoned = human('');
+    const prompt = human('');
+    steps.update((list) => [...list, abandoned, agent('Was möchtest du wissen?'), prompt]);
+    pendingQuestion.set(choiceAsk);
+
+    const asked = analysis.ask('Wie stehen sie zur Regionalität?');
+    await walk();
+    expect(await asked).toBe(true);
+
+    // The server takes the abandoned prompt out of the record only now (its DELETE frame comes
+    // late), fills the task's prompt with the answer sent, and answers.
+    steps.update((list) => [
+      ...list
+        .filter((s) => s.guid !== abandoned.guid)
+        .map((s) => (s.guid === prompt.guid ? { ...s, line: optionLine('Wie stehen sie zur Regionalität?') } : s)),
+      agent('Klar **regional und nahbar**.'),
+    ]);
+    expect(qa(analysis)).toEqual([{ question: 'Wie stehen sie zur Regionalität?', answer: 'Klar **regional und nahbar**.' }]);
+  });
+
   it('shows the questions of the recording picked, and those of another again when it is back', async () => {
     const analysis = TestBed.inject(AnalysisState);
     const asked = analysis.ask('Wer?');

@@ -1,6 +1,6 @@
 {
   "name": "leanscope-agent-kit-angular-quickstart",
-  "version": "0.23.4",
+  "version": "0.23.5",
   "scripts": {
     "ng": "ng",
     "start": "node scripts/run-ng.mjs serve --open",

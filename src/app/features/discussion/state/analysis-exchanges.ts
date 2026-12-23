@@ -69,16 +69,20 @@ function sentOfLine(line: string | null | undefined): { text: string; via: 'opti
 
 /**
  * The first agent line from `from` on (before `to`) that is no form answer (JSON): the answer
- * to a question that went in before `from`. Human steps never count. `null` while none came. Pure.
+ * to a question that went in before `from`. Human steps never count, and neither do the steps
+ * in `known` (those that were there before the question went in: told apart by guid, not by
+ * position, because a step taken out of the record later shifts every position after it).
+ * `null` while none came. Pure.
  */
 export function answerAfter(
-  steps: readonly Pick<Step, 'actorSymbolRef' | 'line'>[],
+  steps: readonly Pick<Step, 'guid' | 'actorSymbolRef' | 'line'>[],
   from: number,
   to: number = steps.length,
+  known: ReadonlySet<string> = new Set(),
 ): string | null {
   for (const step of steps.slice(from, to)) {
     const line = step.line?.trim();
-    if (step.actorSymbolRef === 'human' || !line || line.startsWith('{')) continue;
+    if (step.actorSymbolRef === 'human' || !line || line.startsWith('{') || known.has(step.guid)) continue;
     return line;
   }
   return null;

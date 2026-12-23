@@ -18,6 +18,12 @@ describe('answerAfter', () => {
     expect(answerAfter(steps, 1)).toBe('**Maren** spricht viel.');
   });
 
+  it('skips the steps that were there before the question went in, by guid', () => {
+    const before = agent('Was möchtest du wissen?');
+    const steps = [human('{"message":"Wer?"}'), before, agent('**Maren** spricht viel.')];
+    expect(answerAfter(steps, 1, undefined, new Set([before.guid]))).toBe('**Maren** spricht viel.');
+  });
+
   it('is null while no answer has come', () => {
     expect(answerAfter([agent('Hallo'), human('{"message":"Wer?"}')], 2)).toBeNull();
   });

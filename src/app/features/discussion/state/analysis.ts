@@ -82,9 +82,16 @@ export class AnalysisState {
   private readonly slot = this.binding.slot(QUESTION_SLOT);
   /**
    * The question being handed over: its recording, how many questions the steps held when it
-   * went, and how many steps they held when its text last went in (what came before is no answer).
+   * went, and the guids of the steps there when its text last went in (none of them is its
+   * answer). By guid, not by count: a step the server takes out of the record afterwards (the
+   * open prompt a move abandons) would shift the count past the answer.
    */
-  private readonly sending = signal<{ question: string; recording: string | null; known: number; sentAt: number } | null>(null);
+  private readonly sending = signal<{
+    question: string;
+    recording: string | null;
+    known: number;
+    before: ReadonlySet<string>;
+  } | null>(null);
   private readonly hidden = signal<ReadonlySet<string>>(new Set());
   /** The ids "Verlauf leeren" hid last, for "Verlauf wiederherstellen". */
   private readonly cleared = signal<readonly string[] | null>(null);
@@ -118,7 +125,7 @@ export class AnalysisState {
     const last = turns.at(-1);
     const mine = all.at(-1);
     if (last && mine && last.id === mine.id && mine.question === sending.question) {
-      const answer = this.slot.handing() ? null : answerAfter(this.session.steps(), Math.max(mine.at + 1, sending.sentAt));
+      const answer = this.slot.handing() ? null : answerAfter(this.session.steps(), mine.at + 1, undefined, sending.before);
       turns[turns.length - 1] = { ...last, answer };
     }
     return turns;
@@ -188,14 +195,14 @@ export class AnalysisState {
   async ask(text: string): Promise<boolean> {
     const question = text.trim();
     if (!question || !this.canAsk()) return false;
-    const steps = () => untracked(() => this.session.steps().length);
-    let sending = { question, recording: this.recording(), known: this.exchanges().length, sentAt: steps() };
+    const steps = () => new Set(untracked(() => this.session.steps()).map((s) => s.guid));
+    let sending = { question, recording: this.recording(), known: this.exchanges().length, before: steps() };
     this.sending.set(sending);
     this.activity.set(null);
     // Each time the text goes in (twice against a server older than 0.211.0), its answer counts
     // from there.
     const sent = (_ask: unknown, value: unknown) => {
-      if (this.sending() === sending) this.sending.set((sending = { ...sending, sentAt: steps() }));
+      if (this.sending() === sending) this.sending.set((sending = { ...sending, before: steps() }));
       return value;
     };
     // WORKAROUND (see `withRecording`): the question names the recording picked.
