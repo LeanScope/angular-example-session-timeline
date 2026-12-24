@@ -73,7 +73,7 @@ src/environments/
                                are added at build time
 node_modules/@leanscope/
   app-kit-angular/             the library the app is built on (its own repository:
-                               github.com/LeanScope/leanscope-app-kit-angular):
+                               github.com/LeanScope/leanscope-app-kit):
                                session, login, launch, app address       (main entry point)
                                session binding: areas and slots          (/binding)
                                <ls-pending-step-form>, <ls-transcript>,

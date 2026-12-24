@@ -3,7 +3,7 @@
 ## 0.25.0 — 2026-12-24
 
 - **The app runs on the library `@leanscope/app-kit-angular`** (1.0.0-rc.0, from
-  [leanscope-app-kit-angular](https://github.com/LeanScope/leanscope-app-kit-angular)). Its own
+  [leanscope-app-kit](https://github.com/LeanScope/leanscope-app-kit)). Its own
   copies in `src/app/leanscope/` and `src/app/design-system/` are gone: the session service, the
   login, the launch, the session binding, the generic UI and the design system with its tokens
   now come from the package, the same one the quickstart and other apps install. Until it is on

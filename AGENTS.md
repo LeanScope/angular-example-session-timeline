@@ -125,7 +125,7 @@ The session is the single source of truth for what a screen shows of it. `LeanSc
 - The generic code (session, login, launch, binding, generic UI, design system) is the library
   `@leanscope/app-kit-angular`. Never edit it under `node_modules/` and never copy it into the app.
   If it lacks something, say so: the change belongs in its repository
-  (github.com/LeanScope/leanscope-app-kit-angular), and the app then takes the new version.
+  (github.com/LeanScope/leanscope-app-kit), and the app then takes the new version.
   Put app-specific code in `src/app/features/`.
 - Before you say you're done, run `npm test -- --watch=false` and `npm run build`. Both must pass.
 

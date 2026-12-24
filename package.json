@@ -24,7 +24,7 @@
     "@angular/forms": "^22.2.0",
     "@angular/platform-browser": "^22.2.0",
     "@angular/router": "^22.2.0",
-    "@leanscope/app-kit-angular": "https://github.com/LeanScope/leanscope-app-kit-angular/releases/download/v1.0.0-rc.0/leanscope-app-kit-angular-1.0.0-rc.0.tgz",
+    "@leanscope/app-kit-angular": "https://github.com/LeanScope/leanscope-app-kit/releases/download/v1.0.0-rc.0/leanscope-app-kit-angular-1.0.0-rc.0.tgz",
     "dompurify": "^3.4.17",
     "echarts": "^6.1.0",
     "marked": "^18.2.0",
