@@ -7,6 +7,7 @@ import {
   type RouterStateSnapshot,
 } from '@angular/router';
 import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
+import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
 import { APP_ENV, EMPTY_APP_ENV } from '../app-env';
 import { demoNameOf, demoOrAuthGuard } from './demo';
 
@@ -17,6 +18,7 @@ function guard(query: Record<string, string>, built = '') {
       provideRouter([]),
       { provide: APP_ENV, useValue: { ...EMPTY_APP_ENV, demo: built } },
       { provide: LeanScopeAuthService, useValue: { signedIn: () => false } },
+      { provide: LeanScopeLaunch, useValue: { sessionToken: () => null } },
     ],
   });
   const route = { queryParamMap: convertToParamMap(query) } as ActivatedRouteSnapshot;

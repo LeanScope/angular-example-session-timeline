@@ -4,6 +4,19 @@
 //   https://dev.api.agents.leanscope.ai/api/v1/docs          (readable docs)
 //   https://dev.api.agents.leanscope.ai/api/v1/openapi.json  (the spec)
 
+/**
+ * One entry of `GET {controllerUrl}/choreo/resources`: a resource the session may read, i.e. one its
+ * choreo links (a query bundle's members count). `key` is the stable name an app finds it by: the
+ * `key` parameter its type declares, as the link overrides it or its `IS` edge sets it, else the
+ * resource's `customId`; empty when it has neither. `types` are its type names, e.g. `["Query"]`, `["Scenario"]`.
+ */
+export interface LinkedResource {
+  guid: string;
+  name: string;
+  key: string;
+  types: string[];
+}
+
 /** Body of `POST /api/v1/sessions`. Only the fields this app sends; the server accepts more. */
 export interface SessionRequest {
   choreoScenarioGuid: string;
@@ -30,6 +43,106 @@ export interface SessionResponse {
   /** The server's own UI for this session. Handy for debugging. */
   uiUrl: string;
   markdown: string;
+}
+
+// --- Apps (Custom Agentic Session Apps) -------------------------------------------------------
+//
+// An app resource in a repository names an app (`name`, e.g. `group-discussion`), its entry choreo
+// and the arguments of its session. LeanScope classic shows one tile per app resource; a deployed
+// app lists the ones with its own name. Contract: docs/apps-contract.md.
+
+/** One entry of `GET /api/v1/apps`: what a tile shows. The session's parameters stay on the server. */
+export interface AppSummary {
+  /** The app resource's own `_guid`. */
+  _guid: string;
+  /** The app it opens, e.g. `group-discussion`: the first path segment of its URL. */
+  name: string;
+  title: string;
+  description?: string | null;
+  imageUrl?: string | null;
+  /** How LeanScope classic opens it. The app itself ignores it. */
+  openIn?: 'tab' | 'embedded';
+  repositoryId: number;
+  repositoryName?: string | null;
+}
+
+/** Response of `GET /api/v1/apps`. */
+export interface AppsResponse {
+  apps: AppSummary[];
+}
+
+/** Body of `POST /api/v1/apps/:appRef/launch`. */
+export interface AppLaunchRequest {
+  repositoryId: number;
+  /** Only these may differ from what the app resource holds. */
+  overrides?: {
+    /** Start in this choreo: the app's entry choreo, or one it offers as an epic. A ref. */
+    choreo?: string;
+    initialInput?: Record<string, unknown>;
+  };
+}
+
+/** Response of `POST /api/v1/apps/:appRef/launch`. */
+export interface AppLaunchResponse {
+  sessionToken: string;
+  controllerUrl: string;
+  /** The app's address with the token (`<uiBaseUrl>?repo&app&choreo&sessionToken`): go there. */
+  url: string;
+  openIn?: 'tab' | 'embedded';
+  /** The user's session was resumed or joined. Apps do not branch on it. */
+  joined?: boolean;
+}
+
+/** Response of `DELETE /api/v1/apps/:appRef/session`: the user's own session of the app is gone. */
+export interface AppSessionResetResponse {
+  sessionScenarioGuid: string;
+  deleted: boolean;
+}
+
+/** `GET …/config`: what a session was started with. Only the fields this app reads. */
+export interface SessionConfig {
+  choreoScenarioGuid?: string;
+  choreoRepositoryId?: number | string;
+  sessionScenarioGuid?: string;
+  sessionRepositoryId?: number | string;
+  /** Present when the session was launched from an app resource. */
+  app?: { _guid: string; title?: string } | null;
+}
+
+/**
+ * One frame of the `choreo` SSE event's `stack`: root first, the running choreo last. A hub enters
+ * each task (an epic) in the same session and returns to the hub when it ends.
+ */
+export interface ChoreoStackFrame {
+  scenarioGuid: string;
+  /** The choreo's ref on the URL, when it has one. */
+  scenarioCustomId?: string;
+  initialStepGuid?: string;
+  returnStateId?: string;
+  epicNeedGuid?: string;
+  epicStepGuid?: string;
+}
+
+/**
+ * The theme a session is bound to: `GET …/theme`, and the `theme` SSE event when a step with
+ * another theme is entered. `name` names the theme; `variables` are the server UI's CSS custom
+ * properties (`--ls-…`) its Theme resource sets; a higher `revision` is newer.
+ */
+export interface SessionTheme {
+  name: string;
+  variables: Record<string, string>;
+  revision: number;
+}
+
+/** Data of the `choreo` SSE event. The whole stack comes every time, and is replayed on connect. */
+export interface ChoreoFrame {
+  stack: ChoreoStackFrame[];
+  /**
+   * The choreo a client asked the session to go to (`POST …/choreo`), as it named it, from the
+   * request until the session asks its next question (a server that says so; else absent). The
+   * support widget shows it as "working". Where the session is stays what `stack` says.
+   */
+  movingTo?: string;
 }
 
 /** One step of a running session, as `GET …/history` and the `step` frame carry it. */
@@ -68,13 +181,45 @@ export interface AnswerSchema {
   [key: string]: unknown;
 }
 
+/** A choreo as the server names it: its scenario guid, and its ref on the URL when it has one. */
+export interface ChoreoRef {
+  scenarioGuid: string;
+  scenarioCustomId?: string;
+}
+
+/** Why an option is not open yet: a precondition, and the answers (field keys) that would meet it. */
+export interface OptionPrecondition {
+  label: string;
+  answerKeys: string[];
+}
+
+/**
+ * One entry of a `oneOf` / `anyOf`. Beyond JSON Schema, the server says what it knows about a
+ * need choice's option: whether it is open (`disabled`, `x-disabledBy`), the form that goes with
+ * it (`inputSchema`, answered as `needInput`), and the choreo it continues into (`x-choreo`).
+ */
+export interface AnswerOption {
+  const?: unknown;
+  title?: string;
+  description?: string;
+  /** Offered, but not open: never submit it (the server refuses it). */
+  disabled?: boolean;
+  /** The option's own form; its answer goes beside the pick, as `needInput`. */
+  inputSchema?: AnswerSchema;
+  /** The choreo the session continues into with this option (agent server 0.210.0). */
+  'x-choreo'?: ChoreoRef;
+  /** The preconditions still open, on a disabled option (agent server 0.210.0). */
+  'x-disabledBy'?: OptionPrecondition[];
+  [key: string]: unknown;
+}
+
 export interface AnswerPropertySchema {
   type?: string | string[];
   title?: string;
   description?: string;
   enum?: unknown[];
-  oneOf?: { const?: unknown; title?: string; [key: string]: unknown }[];
-  anyOf?: { const?: unknown; title?: string; [key: string]: unknown }[];
+  oneOf?: AnswerOption[];
+  anyOf?: AnswerOption[];
   format?: string;
   maxLength?: number;
   default?: unknown;
@@ -116,7 +261,29 @@ export interface PendingQuestion {
   fieldKeys: string[];
   required: string[];
   prefill?: Record<string, unknown>;
+  /** The choreo that asks (agent server 0.210.0); absent on an older server. */
+  choreo?: ChoreoRef;
 }
+
+/**
+ * `answers` frame (agent server 0.210.0): what the session holds, by field key. The whole map
+ * every time, also at connect; an undone answer is gone from it.
+ */
+export interface AnswersFrame {
+  values: Record<string, unknown>;
+}
+
+/**
+ * The answer of `POST …/choreo` (`moveTo`). The route only takes the request (agent server
+ * 0.211.0 answers `202 { accepted: true }`): whether the session got there is what the `choreo`
+ * frame says. A choreo the hub does not offer, or offers closed, leaves the session asking at
+ * the hub. `applied: false` and an error `code` (`precondition-open`, `not-offered-by-entry`,
+ * `ambiguous-ref`) are read for a server that says more. `unsupported`: the server has no such
+ * route (older than 0.211.0).
+ */
+export type MoveResult =
+  | { ok: true; applied: boolean }
+  | { ok: false; unsupported: boolean; status: number; code?: string; message: string };
 
 /** `gate` frame: the session's start gate. */
 export interface GateFrame {
@@ -180,6 +347,37 @@ export type SpeakMode = 'replace' | 'queue';
 export type SpeakResult =
   | { ok: true; requestId: string }
   | { ok: false; status: number; reason?: string };
+
+/**
+ * A comment on one step of a recorded session (`…/steps/:stepGuid/comments`). Shared data on that
+ * recording, written to its repository; `guid` is its identity (for DELETE).
+ */
+export interface StepComment {
+  guid: string;
+  /** The commented step. */
+  stepGuid: string;
+  /** A short title (the comment resource's `line`), if it has one. */
+  title?: string;
+  /** 1–4000 characters. */
+  text: string;
+  /** Workflow state: `pending` when written, `done` once handled. */
+  status?: string;
+  /** ISO-8601 time it was written. */
+  createdAt?: string;
+  userEmail?: string;
+}
+
+/** Upper bound of a comment's text (the server refuses longer ones with 400). */
+export const STEP_COMMENT_TEXT_MAX = 4000;
+
+/**
+ * The answer of a comment route: the value, or why not. `code` is the server's error code, e.g.
+ * `no-write-credential` (403), `step-not-found` (404), `not-a-recording` (422); status 0 means the
+ * server was not reached.
+ */
+export type CommentResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: number; code?: string; message: string };
 
 /** `parked` frame: the session waits for `POST …/continue` before its next automatic step. */
 export interface ParkedFrame {

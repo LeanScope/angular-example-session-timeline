@@ -1,5 +1,5 @@
 import type { PendingQuestion } from './agent-server.types';
-import { answerFields, toAnswer } from './answer-fields';
+import { answerFields, toAnswer, fileNameFromUrl } from './answer-fields';
 
 const question = (q: Partial<PendingQuestion>): PendingQuestion => ({
   guid: 's1',
@@ -127,5 +127,26 @@ describe('file fields', () => {
       .toEqual({ document: 'pending://a/x.md', stimuli: ['pending://b/1.png', 'pending://c/2.png'] });
     expect(toAnswer(fields, { document: ['pending://a/x.md'], stimuli: [] })).toEqual({ document: 'pending://a/x.md' });
   });
+
+  it('keeps a pre-filled kept file as the value, and sends its URL unchanged', () => {
+    const url = '/api/v1/files/leanscope/c1740c2b-0000-4000-8000-000000000000-praesentation.pptx';
+    const fields = answerFields({ ...fileQuestion, prefill: { document: url } });
+    expect(fields[0].initial).toEqual([url]);
+    expect(fields[1].initial).toEqual([]);
+    expect(toAnswer(fields, { document: [url], stimuli: [] })).toEqual({ document: url });
+  });
 });
 
+describe('fileNameFromUrl', () => {
+  it('reads the name after the id, URI-decoded', () => {
+    expect(fileNameFromUrl('/api/v1/files/leanscope/c1740c2b-0000-4000-8000-000000000000-Pr%C3%A4sentation.pptx'))
+      .toBe('Präsentation.pptx');
+    expect(fileNameFromUrl('/api/v1/files/2026/12/23/6eb7aaa7-0000-4000-8000-000000000000-Leitfaden.docx'))
+      .toBe('Leitfaden.docx');
+  });
+
+  it('shows the id of a file kept before names were added', () => {
+    expect(fileNameFromUrl('/api/v1/files/leanscope/c1740c2b-0000-4000-8000-000000000000'))
+      .toBe('c1740c2b-0000-4000-8000-000000000000');
+  });
+});

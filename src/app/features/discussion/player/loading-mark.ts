@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { LoadingLine } from '../../analysis/ui/loading-line/loading-line';
+import { LoadingLine } from './loading-line';
 
 /**
  * A busy sign: the brand's busy line (`busyLine` in its brand.json) beats on an accent disc while

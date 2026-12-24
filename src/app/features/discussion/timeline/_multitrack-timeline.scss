@@ -34,7 +34,7 @@ app-multitrack-timeline {
     gap: var(--space-3);
     align-items: center;
     padding: var(--space-2) var(--space-3) var(--space-2)
-      calc(var(--track-label-width) + var(--play-size) / 2 + var(--space-3));
+      calc(var(--track-label-width) + var(--play-size) / 2 + var(--space-3) + var(--next-comment-room, 0px));
     border-bottom: 1px solid var(--color-border);
     background: var(--color-surface);
 
@@ -101,6 +101,97 @@ app-multitrack-timeline {
     svg {
       fill: currentColor;
     }
+  }
+
+  // "Zum Anfang": a quiet mono icon just left of Play.
+  .rewind-button {
+    --rewind-size: 2rem;
+    position: absolute;
+    top: 50%;
+    left: calc(var(--track-label-width) - var(--play-size) / 2 - var(--space-2));
+    display: inline-grid;
+    place-items: center;
+    width: var(--rewind-size);
+    height: var(--rewind-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    transform: translate(-100%, -50%);
+    transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard);
+
+    &:hover {
+      background: var(--color-surface-sunken);
+      color: var(--color-text);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: 2px;
+    }
+
+    svg {
+      fill: currentColor;
+    }
+  }
+
+  &[data-narrow] .rewind-button {
+    --rewind-size: 1.5rem;
+    left: calc(var(--track-label-width) - var(--play-size) / 2 - var(--space-1));
+    font-size: var(--text-sm);
+  }
+
+  // "Zum nächsten Kommentar": the rewind button's twin, just right of Play.
+  .toolbar:has(.next-comment-button) {
+    --next-comment-room: calc(2rem + var(--space-2));
+  }
+
+  .next-comment-button {
+    --rewind-size: 2rem;
+    position: absolute;
+    top: 50%;
+    left: calc(var(--track-label-width) + var(--play-size) / 2 + var(--space-2));
+    display: inline-grid;
+    place-items: center;
+    width: var(--rewind-size);
+    height: var(--rewind-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    transform: translateY(-50%);
+    transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard);
+
+    &:hover:not(:disabled) {
+      background: var(--color-surface-sunken);
+      color: var(--color-text);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  &[data-narrow] .next-comment-button {
+    --rewind-size: 1.5rem;
+    left: calc(var(--track-label-width) + var(--play-size) / 2 + var(--space-1));
+    font-size: var(--text-sm);
+  }
+
+  &[data-narrow] .toolbar:has(.next-comment-button) {
+    --next-comment-room: calc(1.5rem + var(--space-1));
   }
 
   // [ − | + ] in the corner above the track heads, right-aligned to their column and as high as
@@ -352,6 +443,198 @@ app-multitrack-timeline {
     pointer-events: none;
   }
 
+  // --- Markers (drawn over vis-timeline, see `markerViews`) ---------------------------------------
+
+  // A handle at the top of the time axis, a dashed line across the tracks. Solid while the cursor is snapped
+  // to it. Only the handle and its × take the pointer.
+  .marker {
+    --handle-w: 0.875rem;
+    --handle-h: 1.125rem;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 4;
+    width: 0;
+    pointer-events: none;
+
+    &::before {
+      content: '';
+      position: absolute;
+      // From the pin's tip down, through the rest of the axis and across the tracks.
+      top: var(--handle-h);
+      bottom: 0;
+      left: -0.5px;
+      border-left: 1px dashed var(--color-accent);
+      opacity: 0.7;
+    }
+
+    &.snapped::before {
+      border-left-style: solid;
+      opacity: 1;
+    }
+  }
+
+  .marker-handle {
+    position: absolute;
+    // Top-aligned in the time axis.
+    top: 0;
+    left: 0;
+    width: calc(var(--handle-w) + 0.5rem);
+    height: var(--handle-h);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+    pointer-events: auto;
+    transform: translateX(-50%);
+
+    // The pin: a pentagon pointing down onto the line.
+    &::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: var(--handle-w);
+      height: var(--handle-h);
+      background: var(--color-accent);
+      clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+      transform: translateX(-50%);
+      transition: transform 120ms var(--ease-standard);
+    }
+
+    &:hover::before {
+      transform: translateX(-50%) scale(1.12);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  .marker.snapped .marker-handle::before {
+    transform: translateX(-50%) scale(1.12);
+  }
+
+  .marker-remove {
+    position: absolute;
+    top: 1px;
+    left: calc(var(--handle-w) / 2 + 0.25rem);
+    display: inline-grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-muted);
+    font-size: 0.625rem;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms var(--ease-standard);
+
+    &:hover {
+      color: var(--color-text);
+    }
+  }
+
+  .marker:hover .marker-remove,
+  .marker:focus-within .marker-remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  // Out of view: only the handle, inside the time axis at its edge, pointing to where the marker is.
+  .marker.pinned-left,
+  .marker.pinned-right {
+    &::before {
+      display: none;
+    }
+
+    .marker-remove {
+      display: none;
+    }
+
+    .marker-handle {
+      width: calc(var(--handle-h) + 0.25rem);
+      height: var(--handle-w);
+
+      &::before {
+        left: auto;
+        top: 0;
+        bottom: auto;
+        width: var(--handle-h);
+        height: var(--handle-w);
+        transform: none;
+      }
+
+      &:hover::before {
+        transform: scale(1.12);
+      }
+    }
+  }
+
+  .marker.pinned-left .marker-handle {
+    transform: none;
+
+    &::before {
+      left: 0;
+      clip-path: polygon(0 50%, 38% 0, 100% 0, 100% 100%, 38% 100%);
+    }
+  }
+
+  .marker.pinned-right .marker-handle {
+    transform: translateX(-100%);
+
+    &::before {
+      right: 0;
+      clip-path: polygon(0 0, 62% 0, 100% 50%, 62% 100%, 0 100%);
+    }
+  }
+
+  // The ghost under the mouse in the time axis: what a click would set.
+  .marker.ghost {
+    &::before {
+      display: none;
+    }
+
+    .marker-handle {
+      pointer-events: none;
+      opacity: 0.35;
+    }
+  }
+
+  // Looks like the timeline's other tooltips (.vis-tooltip, which shares its rule above).
+  // `.marker` in front: wins over the shared rule's width and wrapping (the marker is 0 px wide).
+  .marker .marker-hint {
+    position: absolute;
+    top: calc(var(--axis-height, 2.25rem) + var(--space-2));
+    left: 0;
+    max-width: none;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    animation: marker-hint-in 160ms var(--ease-standard);
+
+    kbd {
+      padding: 0 0.3em;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      background: var(--color-surface-sunken);
+      font-family: var(--font-sans);
+      font-size: 0.9em;
+    }
+  }
+
+  @keyframes marker-hint-in {
+    from {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+  }
+
   // Space held: hand cursor, drag to pan.
   &[data-pan] .vis-panel.vis-center {
     cursor: grab;
@@ -414,21 +697,25 @@ app-multitrack-timeline {
     }
   }
 
+  .vis-label.track-comments,
   .vis-label.track-guide,
   .vis-label.track-questions,
   .vis-label.track-stimuli {
     background: var(--color-surface-sunken);
   }
 
+  .vis-group.track-comments,
   .vis-group.track-guide,
   .vis-group.track-questions,
   .vis-group.track-stimuli {
     background: var(--color-surface-sunken);
   }
 
-  // Sticky: the guide, question and stimuli tracks (head and row) move down by the scroll offset
-  // (--pin, set after each redraw) and cover the speaker tracks scrolling beneath them. The cursor
-  // line stays above them (it lives outside the scrolled panel).
+  // Sticky: the comments, guide, question and stimuli tracks (head and row) move down by the scroll
+  // offset (--pin, set after each redraw) and cover the speaker tracks scrolling beneath them. The
+  // cursor line stays above them (it lives outside the scrolled panel).
+  .vis-label.track-comments,
+  .vis-group.track-comments,
   .vis-label.track-guide,
   .vis-label.track-questions,
   .vis-label.track-stimuli,
@@ -446,8 +733,121 @@ app-multitrack-timeline {
     box-shadow: 0 1px 0 var(--color-border);
   }
 
+  // --- Comments row -------------------------------------------------------------------------
+
+  // The row takes clicks everywhere (a click comments the phrase there).
+  .vis-foreground .vis-group.track-comments {
+    cursor: pointer;
+  }
+
+  // A commented phrase: a white pill at the phrase's start, sticking to the left edge while the
+  // range (up to the next commented phrase) runs. vis-timeline's range frame stays invisible.
+  .vis-item.comment-mark {
+    top: 50% !important;
+    translate: 0 -50%;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    // Only the pill takes the pointer; the rest of the range is empty row (a click comments).
+    pointer-events: none;
+
+    .vis-item-content {
+      padding: 0;
+    }
+
+    // A range shorter than its pill still shows the whole pill.
+    .vis-item-overflow {
+      overflow: visible;
+    }
+
+    .comment-pill {
+      pointer-events: auto;
+    }
+  }
+
+  .comment-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 1.375rem;
+    padding: 0 0.45rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    box-shadow: var(--elevation-1);
+    color: var(--color-accent);
+    font-family: var(--font-sans);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 120ms var(--ease-standard);
+
+    svg {
+      width: 0.75rem;
+      height: 0.75rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    &:hover {
+      transform: scale(1.06);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-focus);
+      outline-offset: 1px;
+    }
+  }
+
+  // Where a click in the comments row lands: a short line at the start of that phrase, in the
+  // track heads' colour. Never catches the pointer.
+  .comment-ghost {
+    position: absolute;
+    z-index: 4;
+    width: 0;
+    pointer-events: none;
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: -1px;
+      width: 2px;
+      border-radius: 1px;
+      background: var(--color-muted);
+    }
+
+    &.empty::before {
+      display: none;
+    }
+  }
+
+  .comment-ghost .comment-hint {
+    position: absolute;
+    top: calc(100% + var(--space-1));
+    left: 0;
+    max-width: none;
+    white-space: nowrap;
+    animation: marker-hint-in 160ms var(--ease-standard);
+  }
+
+  // The comments "Zum nächsten Kommentar" landed on: wrapped like the pill's own tooltip.
+  .comment-ghost .comment-peek {
+    top: var(--space-1);
+    width: max-content;
+    max-width: 26rem;
+    white-space: normal;
+  }
+
   // vis-timeline's tooltip, wrapped so that long turns fit inside the timeline.
-  .vis-tooltip {
+  .vis-tooltip,
+  .marker-hint,
+  .comment-hint {
     max-width: min(26rem, calc(100% - 2rem));
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--color-border);
@@ -506,7 +906,7 @@ app-multitrack-timeline {
       }
     }
 
-    // Speaking under the red line: a red ring inside, over the portrait.
+    // Speaking under the cursor line: an accent ring inside, over the portrait.
     &.speaking .avatar::after {
       content: '';
       position: absolute;
@@ -734,7 +1134,13 @@ app-multitrack-timeline {
     color: var(--color-muted);
     cursor: default;
 
-    &.planned {
+    .vis-item-content {
+      padding: 0 var(--space-2);
+      line-height: 1.75rem;
+    }
+
+    // The blocks not reached yet: a box of letters, as wide as they are, not as long as planned.
+    &.pending {
       background: repeating-linear-gradient(
         -45deg,
         var(--color-surface-sunken),
@@ -742,11 +1148,14 @@ app-multitrack-timeline {
         var(--color-surface) 6px,
         var(--color-surface) 9px
       );
-    }
 
-    .vis-item-content {
-      padding: 0 var(--space-2);
-      line-height: 1.75rem;
+      .vis-item-content {
+        padding: 0 var(--space-1);
+      }
+
+      .block-label {
+        gap: var(--space-1);
+      }
     }
 
     .block-label {
@@ -832,6 +1241,10 @@ app-multitrack-timeline {
     border-color: var(--color-border);
   }
 
+  .vis-item.vis-line.pending {
+    display: none;
+  }
+
   .vis-item.vis-dot {
     display: none;
   }
@@ -887,7 +1300,7 @@ app-multitrack-timeline {
       --clip-bg: var(--color-border);
     }
 
-    // The bubble under the red line, whoever speaks.
+    // The bubble under the cursor line, whoever speaks.
     &.active {
       --clip-bg: var(--color-accent);
       --clip-ink: var(--color-accent-contrast);

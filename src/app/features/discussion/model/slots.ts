@@ -3,7 +3,7 @@ import type {
   PendingQuestion,
   Step,
 } from '../../../leanscope/agent-server.types';
-import type { DropZone } from '../state/ingest.service';
+import type { DropZone } from './drop-zones';
 
 /** Who the cast slots fill. */
 export type CastRole = 'moderator' | 'participants';
@@ -21,12 +21,13 @@ export const placeId = (place: SlotPlace): PlaceId =>
   place.kind === 'zone' ? place.zone : place.role;
 
 /**
- * The slots this app has a place for, by their key: the field key of the answer, as the facet's
+ * The slots this app has a place for, by their key (also their id in the session binding, see
+ * `session-areas.ts`): the field key of the answer, as the facet's
  * `key` (or the override on its relationship) names it. Not by facet guid: one facet (e.g.
  * "Document" or "LeanScope Entity Ref") can back several slots with different key overrides, so
  * only the key tells them apart. Keys are unique within the choreos this app is built for.
  */
-const SLOTS: Record<string, SlotPlace> = {
+export const SLOT_PLACES: Readonly<Record<string, SlotPlace>> = {
   brief: { kind: 'zone', zone: 'study-brief' },
   document: { kind: 'zone', zone: 'interview-guide' },
   screener: { kind: 'zone', zone: 'screener' },
@@ -37,15 +38,7 @@ const SLOTS: Record<string, SlotPlace> = {
 
 /** The place of a single-field form with these keys, or null. */
 function placeOfKeys(keys: string[]): SlotPlace | null {
-  return keys.length === 1 ? (SLOTS[keys[0]] ?? null) : null;
-}
-
-/** The place of the slot a question asks for, or null when the app has none for it. */
-export function slotOf(question: PendingQuestion | null): SlotPlace | null {
-  if (!question) return null;
-  return placeOfKeys(
-    question.fieldKeys.length ? question.fieldKeys : Object.keys(question.schema?.properties ?? {}),
-  );
+  return keys.length === 1 ? (SLOT_PLACES[keys[0]] ?? null) : null;
 }
 
 /**

@@ -7,18 +7,21 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
+import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
 import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
 import { castFromSession } from '../model/cast';
 import { withPortrait } from '../model/portrait-match';
+import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
 import {
   castFromSlots,
   personaAnswer,
   personaChoices,
-  slotOf,
   type CastRole,
 } from '../model/slots';
-import { toTranscript } from '../model/transcript-mapper';
+import { askedPlaceOf } from './session-areas';
+import { MODERATOR_ROLE, toTranscript } from '../model/transcript-mapper';
 import { initialsOf, type Participant, type Transcript } from '../model/study.model';
 import { StudyStore } from './study.store';
 import { createSession } from './session-factory';
@@ -42,24 +45,37 @@ export interface RosterEntry {
  * (LEANSCOPE_CHOREO_SCENARIO_GUID), shown as a transcript on the timeline.
  *
  * Who takes part:
- * - The study's participants (screener), when the study query delivers them.
+ * - The study's participants (screener), when a recording brings them along.
  * - In a choreo with input slots (it asks for the moderator and the participants), whoever the
  *   answered slots name. Until they are answered, whoever the user picked on the timeline. The
  *   choreo's director (who asks for the inputs) speaks in the chat widget, not on the timeline.
  * - Otherwise, e.g. when a recorded choreo is replayed, whoever speaks in the session, named and
  *   portrayed from the session's persona roster (see `castFromSession`).
+ *
+ * Its session is the app's entry session: signed in, the app creates it itself and hands it to
+ * `LeanScopeLaunch.adopt()`, so the repository is read through it (session-scoped reads).
  */
 @Injectable()
 export class DiscussionService {
   private readonly store = inject(StudyStore);
+  private readonly launch = inject(LeanScopeLaunch);
   private readonly agentServerUrl = inject(LEANSCOPE_CONFIG).agentServerUrl;
-  readonly session = createSession(inject(Injector));
+  private readonly injector = inject(Injector);
+  readonly session = createSession(this.injector);
+  /**
+   * The page's binding to this session. Read when first needed, never while this service is
+   * built: the binding reads `session` from here.
+   */
+  private get binding(): LeanScopeSessionBinding {
+    return this.injector.get(LeanScopeSessionBinding);
+  }
   /** A recorded discussion shown instead of a live session (demo or imported file). */
   private readonly recorded = signal<Transcript | null>(null);
   /** Speakers that are not participants, by guid (the moderator). */
   private readonly names = signal<Record<string, string>>({});
   private readonly _moderatorImage = signal<string | null>(null);
   private readonly _moderatorColor = signal<string | null>(null);
+  private readonly _moderatorRole = signal<string | null>(null);
   /** Personas that asked for an input: the choreo's director(s). */
   private readonly askers = signal<ReadonlySet<string>>(new Set());
 
@@ -72,14 +88,14 @@ export class DiscussionService {
   private readonly slotCast = computed(() => castFromSlots(this.session.steps()));
   /** The cast slot the session asks for right now, if any. */
   readonly askedCast = computed<CastRole | null>(() => {
-    const place = slotOf(this.session.pendingQuestion());
+    const place = askedPlaceOf(this.binding);
     return place?.kind === 'cast' ? place.role : null;
   });
   /** The session's choreo has input slots this app knows: the cast comes from them. */
   readonly slotted = computed(
     () =>
       this.recorded() === null &&
-      (this.slotCast().slotted || slotOf(this.session.pendingQuestion()) !== null),
+      (this.slotCast().slotted || askedPlaceOf(this.binding) !== null),
   );
   /** The picks on the timeline; follows the answered slots whenever they change. */
   readonly castDraft = linkedSignal<CastDraft>(() => {
@@ -139,6 +155,11 @@ export class DiscussionService {
    * roster (`actors` frame) carries no colours.
    */
   readonly moderatorColor = computed(() => (this.recorded() ? this._moderatorColor() : null));
+  /**
+   * The badge on the moderator's track: "Moderator", or for a recording whose first speaker only
+   * stands in for one (nobody has the Group Role), that persona's own primary role.
+   */
+  readonly moderatorRole = computed(() => (this.recorded() && this._moderatorRole()) || MODERATOR_ROLE);
 
   readonly transcript = computed<Transcript>(() => {
     const recorded = this.recorded();
@@ -160,7 +181,20 @@ export class DiscussionService {
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.session.stop());
+    inject(DestroyRef).onDestroy(() => {
+      this.session.stop();
+      this.launch.adopt(null);
+    });
+    // The entry session is what the repository is read through; if none can be created, whoever
+    // waits for one hears why.
+    effect(() => {
+      const url = this.session.session()?.controllerUrl ?? null;
+      const failed = this.session.state() === 'error' && !url;
+      untracked(() => {
+        if (url) this.launch.adopt(url);
+        else if (failed) this.launch.adopt(null, this.session.error() ?? 'The session could not be created.');
+      });
+    });
     effect(() => {
       const asker = this.session.pendingQuestion()?.askedBy;
       if (asker && !this.askers().has(asker)) this.askers.update((all) => new Set([...all, asker]));
@@ -170,7 +204,36 @@ export class DiscussionService {
   start(): Promise<void> {
     this.recorded.set(null);
     this.askers.set(new Set());
+    if (this.takePrepared()) return this.session.begin();
     return this.session.start();
+  }
+
+  /** The session `prepare()` created; nobody has opened its start gate yet. */
+  private readonly _prepared = signal(false);
+  /** True while the session is only prepared (created, its start gate still closed). */
+  readonly prepared = this._prepared.asReadonly();
+
+  /**
+   * Creates the entry choreo's session without opening its start gate (`autoStart: false`, or the
+   * picked app's launch, which waits there too). Nothing runs yet, but what the session sends
+   * first can be read: the repository, through its published queries. `start()` and
+   * `launchApp()` then open this session instead of creating another one.
+   *
+   * Does nothing when a session is already there or on its way.
+   */
+  async prepare(): Promise<void> {
+    if (this.session.session() || this.session.state() === 'connecting') return;
+    this._prepared.set(false);
+    await this.session.start({ autoStart: false });
+    this._prepared.set(!!this.session.session() && this.session.state() !== 'error');
+  }
+
+  /** True (once) when the session `prepare()` created is still there to be started. */
+  private takePrepared(): boolean {
+    const state = this.session.state();
+    const usable = this._prepared() && !!this.session.session() && state !== 'error' && state !== 'ended';
+    this._prepared.set(false);
+    return usable;
   }
 
   /**
@@ -178,9 +241,25 @@ export class DiscussionService {
    * opens its start gate: opening the window is the user's "start".
    */
   async attach(sessionToken: string): Promise<void> {
+    this._prepared.set(false);
     this.recorded.set(null);
     this.askers.set(new Set());
     if (await this.session.attach(sessionToken)) await this.session.begin();
+  }
+
+  /**
+   * Starts the session of the app resource the URL names (`?repo=…&app=…`) and
+   * opens its start gate, as `attach()` does for one LeanScope started: opening it is the start.
+   */
+  async launchApp(): Promise<void> {
+    if (this.takePrepared()) {
+      // The prepared session is the app's: open its gate.
+      this.recorded.set(null);
+      this.askers.set(new Set());
+      return this.session.begin();
+    }
+    await this.start();
+    if (this.session.session() && this.session.state() !== 'error') await this.session.begin();
   }
 
   answer(value: Record<string, unknown>): Promise<boolean> {
@@ -223,25 +302,33 @@ export class DiscussionService {
     this.castDraft.update((d) => ({ ...d, participants: d.participants.filter((p) => p !== guid) }));
   }
 
-  /** Answers the asked cast slot with the picks. */
+  /** Answers the asked cast slot with the picks: the value of its slot in the session binding. */
   async submitCast(role: CastRole): Promise<boolean> {
-    const question = this.session.pendingQuestion();
-    if (!question || this.askedCast() !== role) return false;
+    if (this.askedCast() !== role) return false;
     const draft = this.castDraft();
     const guids = role === 'moderator' ? (draft.moderator ? [draft.moderator] : []) : draft.participants;
     if (guids.length === 0) return false;
-    return this.session.submit(personaAnswer(question, guids));
+    // Shaped as the question wants it (a guid, an entity ref, or a list of them).
+    const outcome = await this.binding
+      .slot(role)
+      .set(guids, (ask) => Object.values(personaAnswer(ask.question, guids))[0]);
+    return outcome === 'taken';
   }
 
-  /** Shows a recorded discussion (with its own times) instead of a live session. */
+  /**
+   * Shows a recorded discussion (with its own times) instead of a live session. A discussion of
+   * the page's own ends with it; an app's session (the address names an app) stays: the
+   * recording is what that session is about (its hub, playback and comments run on it).
+   */
   showRecorded(
     transcript: Transcript,
     moderator: { guid: string; name: string; imageUrl: string | null; color?: string | null },
   ): void {
-    this.session.stop();
+    if (!this.launch.address()) this.session.stop();
     this.names.set({ [moderator.guid]: moderator.name });
     this._moderatorImage.set(moderator.imageUrl);
     this._moderatorColor.set(moderator.color ?? null);
+    this._moderatorRole.set(null);
     this.recorded.set(transcript);
   }
 
@@ -251,6 +338,7 @@ export class DiscussionService {
     this.names.set({});
     this._moderatorImage.set(null);
     this._moderatorColor.set(null);
+    this._moderatorRole.set(null);
   }
 
   /** The recording with its turns assigned to the guide the repository gave it. */
@@ -266,6 +354,11 @@ export class DiscussionService {
   /** The recording's moderator colour, once the repository has answered. */
   setModeratorColor(color: string | null): void {
     this._moderatorColor.set(color);
+  }
+
+  /** The role the recording's moderator track shows instead of "Moderator" (null: "Moderator"). */
+  setModeratorRole(role: string | null): void {
+    this._moderatorRole.set(role);
   }
 
   /** Name and portrait of a persona of the roster (or the label the question gives it). */

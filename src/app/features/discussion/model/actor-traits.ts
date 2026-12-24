@@ -20,37 +20,33 @@ export const MODERATOR_TRAIT = {
   value: 'Moderator',
 };
 
-/**
- * Which of the given personas the repository makes the moderator: their relationship to the
- * Group Role resource with `type` = `Moderator`. Read when the `.vtt` itself names none, so a
- * recording that carries only `actorRef`s still finds its moderator. Runs on the token's repository.
- */
-export const MODERATORS_BY_GUID = `query ModeratorsByGuid($repositoryId: Int!, $guids: [String!]!) {
-  uxmData(repositoryId: $repositoryId) {
-    resourceRelationships(where: {
-      ownerRef: { in: $guids }
-      resourceRef: { eq: "${MODERATOR_TRAIT.resourceRef}" }
-      parameterOverrides: { any: { parameterRef: { eq: "${MODERATOR_TRAIT.parameterRef}" } } }
-    }) {
-      ownerRef
-      parameterOverrides { parameterRef value }
-    }
-  }
-}`;
+/** A persona's relationships as ❓Personas by guid reads them: to which resource, with which overrides. */
+export interface PersonaTraitRow {
+  guid?: string | null;
+  resourceRelationships_?:
+    | { resourceRef?: string | null; parameterOverrides?: { parameterRef?: string | null; value?: unknown }[] | null }[]
+    | null;
+}
 
-/** The owner guids (lower-case) of `MODERATORS_BY_GUID`'s rows whose `type` is `Moderator`. */
-export function toModeratorRefs(data: unknown): string[] {
-  type Row = { ownerRef?: string | null; parameterOverrides?: { parameterRef?: string | null; value?: unknown }[] | null };
-  const rows = (data as { uxmData?: { resourceRelationships?: Row[] | null } } | null)?.uxmData?.resourceRelationships ?? [];
-  const refs = rows
-    .filter((row) =>
-      (row.parameterOverrides ?? []).some(
-        (o) =>
-          o.parameterRef?.toLowerCase() === MODERATOR_TRAIT.parameterRef &&
-          String(o.value ?? '').trim().toLowerCase() === MODERATOR_TRAIT.value.toLowerCase(),
+/**
+ * Which of the given personas the repository makes the moderator (lower-case guids): their
+ * relationship to the Group Role resource overrides `type` with `Moderator` (`MODERATOR_TRAIT`).
+ * The rule stays here; the published query carries no guid of it.
+ */
+export function moderatorRefsFromPersonas(personas: readonly PersonaTraitRow[]): string[] {
+  const refs = personas
+    .filter((persona) =>
+      (persona.resourceRelationships_ ?? []).some(
+        (r) =>
+          r.resourceRef?.trim().toLowerCase() === MODERATOR_TRAIT.resourceRef &&
+          (r.parameterOverrides ?? []).some(
+            (o) =>
+              o.parameterRef?.trim().toLowerCase() === MODERATOR_TRAIT.parameterRef &&
+              String(o.value ?? '').trim().toLowerCase() === MODERATOR_TRAIT.value.toLowerCase(),
+          ),
       ),
     )
-    .map((row) => row.ownerRef?.trim().toLowerCase() ?? '')
+    .map((persona) => persona.guid?.trim().toLowerCase() ?? '')
     .filter(Boolean);
   return [...new Set(refs)];
 }

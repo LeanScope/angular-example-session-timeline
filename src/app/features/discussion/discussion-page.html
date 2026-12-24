@@ -1,5 +1,5 @@
 <header class="top">
-  @if (withGuide() && !ui.compact()) {
+  @if (view() === 'discussion' && !ui.compact()) {
     <button
       ds-button
       variant="ghost"
@@ -16,25 +16,54 @@
     </button>
   }
 
-  <nav class="tabs" aria-label="Ansicht">
-    <button type="button" [attr.aria-current]="currentView() === 'study' ? 'page' : null" (click)="show('study')">
-      <ds-icon name="report" /> <span class="tab-label">Studie</span>
-    </button>
-    <button type="button" [attr.aria-current]="currentView() === 'discussion' ? 'page' : null" (click)="show('discussion')">
-      <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
-    </button>
-    <button type="button" [attr.aria-current]="currentView() === 'analysis' ? 'page' : null" (click)="show('analysis')">
-      <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
-    </button>
-  </nav>
+  <!-- The first level: the discussion, or its analysis. The recording shown is named, and
+       closed, in the shell's breadcrumb. -->
+  @if (inHub()) {
+    <!-- No tabs before a recording is on the page: there is nothing to discuss or analyse. -->
+    @if (hubTabs()) {
+      <!-- In the hub the tabs are areas of the session: marked where it is (or is on its way to),
+           closed while the session offers no way there, and a click sends the session. -->
+      <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
+        <button type="button" lsArea="home" [lsAreaAlso]="['browse', 'play', 'comment']">
+          <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+        </button>
+        <button type="button" lsArea="analysis">
+          <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+        </button>
+      </nav>
+    }
+  } @else {
+    <nav class="tabs" aria-label="Ansicht">
+      <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
+        <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+      </button>
+      <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
+        <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+      </button>
+    </nav>
+  }
 
   <div class="top-end">
     <!-- The status light sits in the shell's header; without a shell (embedded) it is here. -->
     @if (shell.embedded) {
       <ds-status [state]="status().state" [label]="status().label" [title]="status().title" />
     }
+    <!-- Without a shell (embedded) there is no breadcrumb to close the recording from: here. -->
+    @if (shell.embedded && shownRecording()) {
+      <button
+        ds-button
+        variant="ghost"
+        size="icon"
+        type="button"
+        aria-label="Aufzeichnung schließen"
+        title="Aufzeichnung schließen"
+        (click)="clearRecording()"
+      >
+        <ds-icon name="close" />
+      </button>
+    }
 
-    @if (currentView() === 'discussion' && !ui.previewHidden()) {
+    @if (view() === 'discussion' && !ui.previewHidden()) {
       <button
         ds-button
         variant="ghost"
@@ -50,7 +79,7 @@
       </button>
     }
 
-    @if (currentView() === 'discussion' && !ui.compact()) {
+    @if (view() === 'discussion' && !ui.compact()) {
       <button
         ds-button
         variant="ghost"
@@ -74,8 +103,39 @@
     <a href="?demo=wahlplakate">Demo Wahlplakate</a>.
   </p>
 }
-@if (store.error(); as error) {
-  <p class="banner error" role="alert">Die Studie konnte nicht gelesen werden: {{ error }}</p>
+@if (unreachable() || sessionOver()) {
+  <p class="banner warn" role="alert">
+    <span>
+      @if (unreachable()) {
+        Die Sitzung kann LeanScope nicht mehr lesen (ihr Lesezugriff ist abgelaufen).
+      } @else if (discussion.state() === 'ended') {
+        Die Sitzung ist beendet.
+      } @else {
+        Die Verbindung zur Sitzung ist abgebrochen.
+      }
+      Starte sie neu: die gewählte Aufzeichnung musst du danach noch einmal wählen.
+      @if (launcher.error(); as error) {
+        {{ error }}
+      }
+    </span>
+    <button
+      ds-button
+      variant="secondary"
+      type="button"
+      [disabled]="launcher.status() === 'launching' || launcher.status() === 'leaving'"
+      (click)="restartSession()"
+    >
+      @if (launcher.status() === 'launching' || launcher.status() === 'leaving') {
+        Wird neu gestartet …
+      } @else {
+        Sitzung neu starten
+      }
+    </button>
+  </p>
+}
+@if (inHub()) {
+  <!-- The session did not follow a click: the page is back where the session is, and says so. -->
+  <ls-sync-notice class="banner warn" role="alert" [message]="stuckText" retryLabel="Nochmal versuchen" dismissLabel="Hinweis schließen" />
 }
 @if (notice(); as message) {
   <p class="banner warn" role="status">
@@ -96,180 +156,212 @@
   />
 }
 
-@if (currentView() === 'analysis') {
-  <div class="discussion-view analysis" [class.compact]="ui.compact()" [class.sidebar-closed]="!ui.sidebarOpen()">
-    <aside
-      class="sidebar"
-      id="guide-sidebar"
-      aria-label="Leitfaden"
-      [attr.aria-hidden]="!ui.sidebarOpen()"
-      [attr.inert]="ui.sidebarOpen() ? null : ''"
-    >
-      <div class="sidebar-inner">
-        <app-question-sidebar
-          [guide]="store.guide()"
-          [transcript]="transcript()"
-          [participants]="discussion.participants()"
-          [loading]="store.loading() || guideLoading()"
-          [analysable]="true"
-          (analyse)="analyseQuestion($event)"
-        />
-      </div>
-    </aside>
-    <app-analysis-view
-      class="analysis-main"
-      aria-label="Analyse"
-      [brief]="study().brief"
-      [guide]="store.guide()"
-      [participants]="discussion.participants()"
-    />
-  </div>
-} @else if (currentView() === 'study') {
-  <div class="scroll">
-    <app-study-view
-      [study]="study()"
-      [jobsOf]="jobsOf"
-      [asked]="askedZone()"
-      [recordings]="resources.available ? recordings() : undefined"
-      [recordingsError]="recordingsError()"
-      [currentRecording]="shownRecording()"
-      [loadingRecording]="loadingRecording()"
-      (dropped)="drop($event)"
-      (dismiss)="dismissJob($event)"
-      (recordingPicked)="pickRecording($event, false)"
-      (recordingCleared)="clearRecording()"
-    />
-  </div>
-} @else {
-  <div
-    class="discussion-view"
-    [class.compact]="ui.compact()"
-    [class.sidebar-closed]="!ui.sidebarOpen()"
-    [class.detail-closed]="!ui.detailOpen()"
+@if (view() === 'analysis') {
+  <!-- Questions about the recording, answered by the hub session's 🔎 Aufnahme befragen task. -->
+  @if (inHub()) {
+    <app-analysis-panel aria-label="Analyse" (pickRecording)="pickForAnalysis()" />
+  } @else {
+    <section class="hub-panel start-panel" aria-label="Analyse">
+      <ds-icon name="chart" />
+      <p>Die Analyse gibt es in der App: öffne sie über LeanScope oder die App-Liste.</p>
+    </section>
+  }
+}
+
+<!-- Kept while the analysis shows, so the timeline is where it was on the way back. -->
+<div
+  class="discussion-view"
+  [class.away]="view() !== 'discussion'"
+  [attr.inert]="view() === 'discussion' ? null : ''"
+  [class.compact]="ui.compact()"
+  [class.sidebar-closed]="!ui.sidebarOpen()"
+  [class.detail-closed]="!ui.detailOpen()"
+>
+  <aside
+    class="sidebar"
+    id="guide-sidebar"
+    aria-label="Leitfaden"
+    [attr.aria-hidden]="!ui.sidebarOpen()"
+    [attr.inert]="ui.sidebarOpen() ? null : ''"
   >
-    <aside
-      class="sidebar"
-      id="guide-sidebar"
-      aria-label="Leitfaden"
-      [attr.aria-hidden]="!ui.sidebarOpen()"
-      [attr.inert]="ui.sidebarOpen() ? null : ''"
-    >
-      <div class="sidebar-inner">
-        <app-question-sidebar
-          [guide]="store.guide()"
-          [transcript]="transcript()"
-          [participants]="discussion.participants()"
-          [loading]="store.loading() || guideLoading()"
-        />
-      </div>
-    </aside>
-
-    <section class="stage" aria-label="Diskussion">
-      <!-- Folds away like the sidebars (see .preview-fold); only gone without room for it. -->
-      @if (previewShown()) {
-        <div
-          #previewFold
-          class="preview-fold"
-          id="panelroom-preview"
-          [class.closed]="!previewOpen()"
-          [attr.aria-hidden]="!previewOpen()"
-          [attr.inert]="previewOpen() ? null : ''"
-        >
-          <div class="preview-inner">
-            <app-panelroom-preview
-              [style.zoom]="previewZoom()"
-              [bubbleLines]="previewLines()"
-              [interactive]="!player.open()"
-              [voiceLevel]="player.open() ? player.level : null"
-              [participants]="discussion.participants()"
-              [transcript]="transcript()"
-              [guide]="store.guide()"
-              [stimuli]="study().stimuli"
-              [moderatorName]="discussion.moderatorName()"
-              [moderatorImage]="discussion.moderatorImage()"
-              [moderatorColor]="discussion.moderatorColor()"
-            />
-          </div>
-        </div>
-      }
-
-      <div class="actions">
-        @if (discussion.error(); as error) {
-          <span class="error">{{ error }}</span>
-        }
-        @for (job of jobs(); track job.id) {
-          @if (job.state === 'uploading' || job.state === 'reading' || job.state === 'error') {
-            <span class="job" [attr.data-state]="job.state">
-              {{ job.fileNames.join(', ') }}: {{ job.message }}
-              @if (job.state === 'error') {
-                <button type="button" class="dismiss" aria-label="Meldung schließen" (click)="dismissJob(job.id)">
-                  <ds-icon name="close" />
-                </button>
-              }
-            </span>
-          }
-        }
-      </div>
-
-      @if (showQuestion()) {
-        <app-discussion-question />
-      }
-
-      <app-multitrack-timeline
-        [study]="discussionStudy()"
+    <div class="sidebar-inner">
+      <app-question-sidebar
+        [guide]="store.guide()"
         [transcript]="transcript()"
+        [participants]="discussion.participants()"
+        [loading]="guideLoading()"
+      />
+    </div>
+  </aside>
+
+  <section class="stage" aria-label="Diskussion">
+    <!-- The hub session asks what to do, or for a recording, and nothing is shown yet: its
+         question as tiles in the middle of the page, no timeline. -->
+    @if (startFailure(); as failure) {
+      <!-- The app's session could not start (e.g. an unknown app or choreo in the URL). -->
+      <div class="hub-panel start-panel">
+        <p class="error" role="alert">{{ failure }}</p>
+        <button ds-button variant="secondary" type="button" (click)="toApps()">Zu den Apps</button>
+      </div>
+    } @else if (stageWaiting(); as label) {
+      <!-- Nothing to show yet (the session starting, a recording loading): the brand's busy mark. -->
+      <div class="hub-panel start-panel" aria-busy="true">
+        <app-busy-line [label]="label" />
+      </div>
+    } @else if (hubPanel()) {
+      <div
+        class="hub-panel"
+        [attr.aria-busy]="hubBusy() ? 'true' : null"
+        [class.busy]="!!hubBusy()"
+        [class.start-panel]="!!loadingRecording()"
+      >
+        @if (loadingRecording()) {
+          <!-- A recording on its way: nothing else until it has turns to show. -->
+          <app-busy-line [label]="recordingLabel()" />
+        } @else {
+          @if (hubBusy(); as label) {
+            <app-busy-line [label]="label" [floating]="true" />
+          }
+          <app-recording-tiles
+            [recordings]="recordings()"
+            [error]="recordingsError()"
+            [current]="pick()"
+            [busy]="binding.busy() ? pick() : null"
+            [disabled]="binding.busy()"
+            (picked)="pickRecording($event)"
+            (retry)="reloadRecordings()"
+          />
+        }
+      </div>
+    } @else {
+    <!-- The hub around a recording shown: its tasks are the page's controls (▶, comments); only
+         what is on its way and what failed shows here. -->
+    @if (hubBusy(); as label) {
+      <app-busy-line [label]="label" [floating]="true" />
+    }
+
+    <!-- Folds away like the sidebars (see .preview-fold); only gone without room for it. -->
+    @if (previewShown()) {
+      <div
+        #previewFold
+        class="preview-fold"
+        id="panelroom-preview"
+        [class.closed]="!previewOpen()"
+        [attr.aria-hidden]="!previewOpen()"
+        [attr.inert]="previewOpen() ? null : ''"
+      >
+        <div class="preview-inner">
+          <app-panelroom-preview
+            [style.zoom]="previewZoom()"
+            [bubbleLines]="previewLines()"
+            [interactive]="!player.open()"
+            [voiceLevel]="player.open() ? player.level : null"
+            [participants]="discussion.participants()"
+            [transcript]="transcript()"
+            [guide]="store.guide()"
+            [stimuli]="study().stimuli"
+            [moderatorName]="discussion.moderatorName()"
+            [moderatorImage]="discussion.moderatorImage()"
+            [moderatorColor]="discussion.moderatorColor()"
+          />
+        </div>
+      </div>
+    }
+
+    <div class="actions">
+      @if (discussion.error(); as error) {
+        <span class="error">{{ error }}</span>
+      }
+      @for (job of jobs(); track job.id) {
+        @if (job.state === 'uploading' || job.state === 'reading' || job.state === 'error') {
+          <span class="job" [attr.data-state]="job.state">
+            {{ job.fileNames.join(', ') }}: {{ job.message }}
+            @if (job.state === 'error') {
+              <button type="button" class="dismiss" aria-label="Meldung schließen" (click)="dismissJob(job.id)">
+                <ds-icon name="close" />
+              </button>
+            }
+          </span>
+        }
+      }
+    </div>
+
+    @if (showQuestion()) {
+      <app-discussion-question />
+    }
+
+    <app-multitrack-timeline
+      [study]="discussionStudy()"
+      [transcript]="transcript()"
+      [blocks]="blocks()"
+      [moderatorName]="discussion.moderatorName()"
+      [moderatorImage]="discussion.moderatorImage()"
+      [moderatorColor]="discussion.moderatorColor()"
+      [moderatorRole]="discussion.moderatorRole()"
+      [playLabel]="playLabel()"
+      [playDisabled]="hasClips() ? player.missing().length > 0 : startDisabled()"
+      [playing]="player.playing()"
+      [restartDisabled]="startDisabled()"
+      [cast]="timelineCast()"
+      (castPick)="pickCast($event)"
+      (castRemove)="discussion.removeParticipant($event)"
+      (castSubmit)="submitCast($event)"
+      (play)="play()"
+      (rewind)="player.seek(0)"
+      (restart)="startDiscussion()"
+      (dropped)="drop($event)"
+      (stimulusMoved)="moveStimulus($event)"
+      (exportVtt)="exportVtt()"
+      (importVtt)="pickVtt()"
+      (openRecording)="openRecordingPicker()"
+      [comments]="timelineComments()"
+      (commentOpen)="openComments($event)"
+      (seek)="player.seek($event)"
+    />
+
+    @if (commentAt(); as at) {
+      <app-comment-popover
+        [stepGuid]="at.guid"
+        [speaker]="at.speaker"
+        [phrase]="at.phrase"
+        [anchor]="at.anchor"
+        (closed)="commentAt.set(null)"
+      />
+    }
+
+    @if (player.open()) {
+      <app-player-strip
         [blocks]="blocks()"
+        [transcript]="transcript()"
+        [participants]="discussion.participants()"
+        [moderatorImage]="discussion.moderatorImage()"
+      />
+    }
+    }
+  </section>
+
+  <aside
+    class="sidebar detail"
+    id="persona-sidebar"
+    aria-label="Steckbrief"
+    [attr.aria-hidden]="!ui.detailOpen()"
+    [attr.inert]="ui.detailOpen() ? null : ''"
+  >
+    <div class="sidebar-inner">
+      <app-persona-detail
+        [participant]="selected() ?? null"
+        [participants]="discussion.participants()"
+        [transcript]="transcript()"
+        [stimuli]="study().stimuli"
         [moderatorName]="discussion.moderatorName()"
         [moderatorImage]="discussion.moderatorImage()"
         [moderatorColor]="discussion.moderatorColor()"
-        [playLabel]="playLabel()"
-        [playDisabled]="hasClips() ? player.missing().length > 0 : startDisabled()"
-        [restartDisabled]="startDisabled()"
-        [cast]="timelineCast()"
-        (castPick)="pickCast($event)"
-        (castRemove)="discussion.removeParticipant($event)"
-        (castSubmit)="submitCast($event)"
-        (play)="play()"
-        (restart)="startDiscussion()"
-        (dropped)="drop($event)"
-        (stimulusMoved)="moveStimulus($event)"
-        (exportVtt)="exportVtt()"
-        (importVtt)="pickVtt()"
-        (openRecording)="openRecordingPicker()"
+        [moderatorRole]="discussion.moderatorRole()"
+        (closed)="ui.deselectPersona()"
       />
-
-      @if (player.open()) {
-        <app-player-strip
-          [blocks]="blocks()"
-          [transcript]="transcript()"
-          [participants]="discussion.participants()"
-          [moderatorImage]="discussion.moderatorImage()"
-        />
-      }
-    </section>
-
-    <aside
-      class="sidebar detail"
-      id="persona-sidebar"
-      aria-label="Steckbrief"
-      [attr.aria-hidden]="!ui.detailOpen()"
-      [attr.inert]="ui.detailOpen() ? null : ''"
-    >
-      <div class="sidebar-inner">
-        <app-persona-detail
-          [participant]="selected() ?? null"
-          [participants]="discussion.participants()"
-          [transcript]="transcript()"
-          [stimuli]="study().stimuli"
-          [moderatorName]="discussion.moderatorName()"
-          [moderatorImage]="discussion.moderatorImage()"
-          [moderatorColor]="discussion.moderatorColor()"
-          (closed)="ui.deselectPersona()"
-        />
-      </div>
-    </aside>
-  </div>
-}
+    </div>
+  </aside>
+</div>
 
 @if (player.open()) {
   <button

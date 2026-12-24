@@ -1,14 +1,4 @@
-import {
-  DestroyRef,
-  Injectable,
-  InjectionToken,
-  Injector,
-  computed,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import type {
   SpeakMode,
   SpeakResult,
@@ -17,11 +7,9 @@ import type {
   TtsAudioFrame,
 } from '../../../leanscope/agent-server.types';
 import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
-import { APP_ENV } from '../../app-env';
 import type { Clip } from '../model/study.model';
 import { DiscussionUiState } from '../state/discussion-ui.state';
 import { DiscussionService } from '../state/discussion.service';
-import { createSession } from '../state/session-factory';
 import { SpeechQueue } from './speech-queue';
 
 /** How long a step may take to be heard before playback gives up (it includes the session's start). */
@@ -32,18 +20,6 @@ const RETRY_MS = 1_000;
 const HOLD_SECONDS = 0.05;
 /** Refusals of a step that just has nothing to say: its time passes in silence. */
 const SILENT = new Set(['voiceless', 'no-speaker', 'empty']);
-
-/** Makes the player's session; replaced in tests. */
-export const PLAYER_SESSION_FACTORY = new InjectionToken<() => LeanScopeSessionService>(
-  'PLAYER_SESSION_FACTORY',
-  {
-    providedIn: 'root',
-    factory: () => {
-      const injector = inject(Injector);
-      return () => createSession(injector);
-    },
-  },
-);
 
 export type PlayerState = 'idle' | 'preparing' | 'speaking' | 'paused';
 
@@ -82,10 +58,10 @@ interface Request {
  * Plays a recording read from its repository: the personas speak its steps with their voices,
  * from the timeline cursor on, and the cursor follows.
  *
- * The voices come from one session of a carrier choreo (APP_PLAYER_CHOREO_GUID), opened on the
- * first play and kept: the agent server's `/speak` route has it say any recorded step in its
- * persona's voice, in any order, without writing anything (agent server ≥ 0.160.0). The session
- * is never continued, so it costs nothing while it waits.
+ * The voices come from the app's own session (the hub's, agent server 0.200.0): its `/speak` route
+ * says any recorded step of its repository in its persona's voice, in any order and in every
+ * session state, without writing anything. The player neither starts nor stops that session; it
+ * only asks it to speak, and listens to its `tts_audio` frames for the requests it made.
  *
  * - The step to be heard is asked for with `replace` (which drops what was asked before), the one
  *   after it with `queue`, so it is ready when the listener gets there. No further ahead.
@@ -95,17 +71,20 @@ interface Request {
  */
 @Injectable()
 export class PlayerService {
-  private readonly env = inject(APP_ENV);
   private readonly ui = inject(DiscussionUiState);
   private readonly discussion = inject(DiscussionService);
   private readonly queue = inject(SpeechQueue);
-  private readonly createSession = inject(PLAYER_SESSION_FACTORY);
+  /** The app's session: it speaks the steps. */
+  private readonly session: LeanScopeSessionService = this.discussion.session;
 
   private readonly _open = signal(false);
   private readonly _playing = signal(false);
   private readonly _speaking = signal<Turn | null>(null);
   private readonly _error = signal<string | null>(null);
-  private readonly session = signal<LeanScopeSessionService | null>(null);
+  /** The app's session runs and can speak. */
+  private readonly live = computed(
+    () => !!this.session.session() && !['ended', 'error', 'idle'].includes(this.session.state()),
+  );
 
   /** Player mode is shown. */
   readonly open = this._open.asReadonly();
@@ -122,7 +101,7 @@ export class PlayerService {
   readonly missing = computed(() => {
     const clips = this.discussion.transcript().clips;
     return [
-      ...(this.env.playerChoreoGuid.trim() ? [] : ['APP_PLAYER_CHOREO_GUID in .env']),
+      ...(this.live() ? [] : ['eine laufende Sitzung der App']),
       ...(clips.some((clip) => !clip.stepGuid) ? ['eine Aufnahme aus dem Repository'] : []),
     ];
   });
@@ -140,10 +119,6 @@ export class PlayerService {
   private requestCount = 0;
   /** The speak calls go out one after the other, so the server gets them in the order asked. */
   private sending: Promise<unknown> = Promise.resolve();
-  /** The session, once it was created. */
-  private starting: Promise<LeanScopeSessionService> | null = null;
-  /** A lost session was replaced once since the last answered request: a second loss fails. */
-  private renewed = false;
   /** Bumped whenever the running turn is cut off, so its end is ignored. */
   private run = 0;
   private offFrames: (() => void) | null = null;
@@ -151,24 +126,24 @@ export class PlayerService {
   private stall: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    this.offFrames = this.session.onFrame((frame) => this.onFrame(frame));
     inject(DestroyRef).onDestroy(() => {
       this.halt();
-      if (this.requests.size) void this.session()?.cancelSpeech();
-      this.dropSession();
+      if (this.requests.size) void this.session.cancelSpeech();
+      this.requests.clear();
+      this.offFrames?.();
     });
     effect(() => {
-      const session = this.session();
-      if (!session) return;
-      const state = session.state();
-      const error = session.error();
-      const reason = session.endReason();
+      const state = this.session.state();
+      const error = this.session.error();
+      const reason = this.session.endReason();
       untracked(() => {
         if (state !== 'error' && state !== 'ended') return;
-        // The next play opens a new session.
-        this.dropSession();
+        this.requests.clear();
+        this.streaming = null;
         if (!this._playing()) return;
         const why = [reason, error].filter(Boolean).join(': ');
-        this.fail(`Die Player-Choreo ist beendet${why ? ` (${why})` : ''}.`);
+        this.fail(`Die Sitzung der App ist beendet${why ? ` (${why})` : ''}.`);
       });
     });
     // The cursor follows the voice through the turn. A voice often takes longer than the
@@ -221,12 +196,12 @@ export class PlayerService {
 
   /**
    * Leaves player mode, and leaves nothing running that costs: what was asked for and is not
-   * heard yet is dropped. The session itself stays, waiting, so the next play starts at once.
+   * heard yet is dropped. The app's session goes on as it was.
    */
   close(): void {
     this.pause();
     this._open.set(false);
-    if (this.requests.size) void this.session()?.cancelSpeech();
+    if (this.requests.size) void this.session.cancelSpeech();
     this.requests.clear();
   }
 
@@ -276,26 +251,19 @@ export class PlayerService {
     if (!retry) this.watchStall();
     this.sending = this.sending.then(async () => {
       if (!this.requests.has(id)) return;
-      let session: LeanScopeSessionService;
-      try {
-        session = await this.ready();
-      } catch (err) {
-        if (this.requests.has(id)) this.fail(err instanceof Error ? err.message : String(err));
+      if (!this.live()) {
+        if (this.requests.has(id)) this.fail('Die Sitzung der App läuft nicht: Abspielen braucht sie.');
         return;
       }
-      if (!this.requests.has(id)) return;
-      const result = await session.speak(turn.stepGuid, { requestId: id, mode });
-      if (this.session() === session) this.answered(id, result);
+      const result = await this.session.speak(turn.stepGuid, { requestId: id, mode });
+      this.answered(id, result);
     });
   }
 
   private answered(id: string, result: SpeakResult): void {
     const request = this.requests.get(id);
     if (!request) return;
-    if (result.ok) {
-      this.renewed = false;
-      return;
-    }
+    if (result.ok) return;
     const { status, reason } = result;
     if (reason && SILENT.has(reason)) {
       // Nothing to say: the turn passes in silence.
@@ -304,7 +272,7 @@ export class PlayerService {
       return this.step();
     }
     if (reason === 'not-found' || reason === 'not-a-recording') {
-      return this.fail('Die Aufnahme liegt nicht im Repository der Player-Choreo.');
+      return this.fail('Die Aufnahme liegt nicht im Repository dieser Sitzung.');
     }
     if (status === 503 || status === 504) {
       // The engine is still starting: ask again in a moment (the stall timer bounds this).
@@ -315,46 +283,11 @@ export class PlayerService {
       }, RETRY_MS);
       return;
     }
-    if ((status === 0 || status === 404 || status === 410) && !this.renewed) {
-      // The session is gone: a new one, and the turn to be heard asked for again.
-      this.renewed = true;
-      this.halt();
-      this.dropSession();
-      return this.step();
+    if (status === 404 || status === 410) {
+      // The app's session is gone; the app has to be opened again (which resumes it).
+      return this.fail('Die Sitzung der App ist beendet. Öffne die App neu, um weiter abzuspielen.');
     }
     this.fail(`Die Stimme konnte nicht angefordert werden (${status || 'keine Verbindung'}).`);
-  }
-
-  /** The session, created on first use and kept while it lives. */
-  private ready(): Promise<LeanScopeSessionService> {
-    const current = this.session();
-    if (current && this.starting && !['ended', 'error'].includes(current.state())) return this.starting;
-    this.release();
-    const session = this.createSession();
-    this.offFrames = session.onFrame((frame) => this.onFrame(frame));
-    this.session.set(session);
-    this.starting = session.start({ choreoScenarioGuid: this.env.playerChoreoGuid.trim() }).then(() => {
-      if (session.state() === 'error') {
-        throw new Error(session.error() ?? 'Die Player-Choreo konnte nicht gestartet werden.');
-      }
-      return session;
-    });
-    return this.starting;
-  }
-
-  /** Lets the session go, and with it what was asked of it. */
-  private dropSession(): void {
-    this.release();
-    this.requests.clear();
-    this.streaming = null;
-  }
-
-  private release(): void {
-    this.offFrames?.();
-    this.offFrames = null;
-    this.session()?.stop();
-    this.session.set(null);
-    this.starting = null;
   }
 
   /** Plays `pieces`; with a request id, more of them arrive while it plays. */
@@ -408,7 +341,7 @@ export class PlayerService {
 
   private onFrame(frame: SseFrame): void {
     if (frame.event !== 'tts_audio' && frame.event !== 'tts_audio_end') return;
-    // Frames without a request id are the carrier's own turns: not ours.
+    // Frames without a request id are the session's own turns: not ours.
     const id = (frame.data as { requestId?: string } | null)?.requestId;
     const request = id ? this.requests.get(id) : undefined;
     if (!id || !request) return;
@@ -437,7 +370,7 @@ export class PlayerService {
     this.clearStall();
     this.stall = setTimeout(() => {
       if (!this._playing() || this._speaking()) return;
-      this.fail('Die Player-Choreo antwortet nicht. Sind die Sprecher Personas dieses Repositorys?');
+      this.fail('Die Sitzung antwortet nicht. Sind die Sprecher Personas dieses Repositorys?');
     }, STALL_MS);
   }
 

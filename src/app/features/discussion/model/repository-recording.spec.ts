@@ -1,15 +1,15 @@
 import { guideFromMarkdown } from './guide-markdown';
 import { matchQuestions } from './question-match';
+import { MODERATOR_TRAIT } from './actor-traits';
+import { guidsByKey } from '../../../leanscope/repository-resources.service';
+import { RECORDING_QUERY_KEYS, type RecordingQueries } from './recording-queries';
 import {
-  RECORDING_BY_GUID,
-  RECORDING_RESOURCES,
-  RECORDING_STEPS,
   INTERVIEW_GUIDE_TYPE,
   RecordingError,
   fromScenarioSteps,
   loadRecording,
-  toRecordings,
   topicQuestions,
+  withRelationships,
   type RecordingResourceRow,
   type RecordingStepRow,
 } from './repository-recording';
@@ -24,9 +24,19 @@ const CAMPAIGN_1 = '8af35d01-8ab3-441d-8b51-e54b84006283';
 const TOPIC = '03400c79-7310-4776-a837-22ea217c08bb';
 
 const RESOURCES: RecordingResourceRow[] = [
-  { guid: OVERVIEW, line: 'Stimulus material: Übersicht.png', fileRefs: ['file-overview'] },
-  { guid: CAMPAIGN_1, line: 'Stimulus material: Kampagne1.png', fileRefs: ['file-k1'] },
-  { guid: TOPIC, line: 'Erster Eindruck', description: 'Was fällt Ihnen als Erstes auf? Wohin geht Ihr Blick zuerst?\n', fileRefs: [] },
+  {
+    guid: OVERVIEW,
+    line: 'Stimulus material: Übersicht.png',
+    image_: { fullSizePublicUrl: 'https://media.example/overview.png' },
+    files_: [{ name: 'Übersicht.png', mimeType: 'image/png' }],
+  },
+  {
+    guid: CAMPAIGN_1,
+    line: 'Stimulus material: Kampagne1.png',
+    image_: { fullSizePublicUrl: 'https://media.example/k1.jpg' },
+    files_: [{ name: 'Kampagne1.jpg', mimeType: 'IMAGE/JPEG' }],
+  },
+  { guid: TOPIC, line: 'Erster Eindruck', description: 'Was fällt Ihnen als Erstes auf? Wohin geht Ihr Blick zuerst?\n', image_: null, files_: null },
 ];
 
 interface Turn {
@@ -35,6 +45,8 @@ interface Turn {
   line?: string;
   seconds?: number;
   has?: string[];
+  /** Resources the step `REFERENCES`, as a converted session links them. */
+  refs?: string[];
 }
 
 /** A linear chain in the given order, returned shuffled: the order must come from the refs. */
@@ -49,33 +61,15 @@ function chain(turns: Turn[]): RecordingStepRow[] {
     successorRefs: i < turns.length - 1 ? [turns[i + 1].guid] : [],
     activeSuccessorRef: i < turns.length - 1 ? turns[i + 1].guid : null,
     duration: t.seconds === undefined ? null : { time: { hour: 0, minute: Math.floor(t.seconds / 60), second: t.seconds % 60 } },
-    resourceRelationships_: (t.has ?? []).map((resourceRef) => ({ predicate: 'HAS', resourceRef })),
+    resourceRelationships_: [
+      ...(t.has ?? []).map((resourceRef) => ({ predicate: 'HAS', resourceRef })),
+      ...(t.refs ?? []).map((resourceRef) => ({ predicate: 'REFERENCES', resourceRef })),
+    ],
   }));
   return [...rows].reverse();
 }
 
 const SCENARIO = { guid: '5df7377e', title: 'Stadtwerke Lindenau 1' };
-
-describe('toRecordings', () => {
-  it('offers the conversations that are no session record, by title', () => {
-    const data = {
-      uxmData: {
-        scenarios: [
-          { guid: 's-2', title: 'Lindenau 2', customId: null },
-          { guid: 's-x', title: 'Session 2026-11-16 12:19:53', customId: 'session_cY9MTwHt' },
-          { guid: 's-1', title: 'Lindenau 1' },
-          { guid: 's-0', title: ' ' },
-        ],
-      },
-    };
-    expect(toRecordings(data)).toEqual([
-      { guid: 's-1', title: 'Lindenau 1' },
-      { guid: 's-2', title: 'Lindenau 2' },
-      { guid: 's-0', title: 's-0' },
-    ]);
-    expect(toRecordings(null)).toEqual([]);
-  });
-});
 
 describe('fromScenarioSteps', () => {
   it('puts the turns on the clock by the lengths of the steps, in chain order', () => {
@@ -110,12 +104,24 @@ describe('fromScenarioSteps', () => {
     expect(recording.transcript.clips.map((c) => c.guid)).toEqual(['a', 'b']);
   });
 
-  it('takes the steps in creation order when the chain cannot be walked', () => {
+  it('takes the steps in creation order when the chain has no entry step', () => {
     const steps: RecordingStepRow[] = [
-      { guid: 'b', actorSymbolRef: ERNST, title: 'Ernst', line: 'Zwei', listIndex: 2 },
-      { guid: 'a', actorSymbolRef: MAREN, title: 'Maren', line: 'Eins', listIndex: 1 },
+      { guid: 'b', actorSymbolRef: ERNST, title: 'Ernst', line: 'Zwei', listIndex: 2, predecessorRefs: ['a'], successorRefs: ['a'] },
+      { guid: 'a', actorSymbolRef: MAREN, title: 'Maren', line: 'Eins', listIndex: 1, predecessorRefs: ['b'], successorRefs: ['b'] },
     ];
     expect(fromScenarioSteps({ scenario: SCENARIO, steps }).transcript.clips.map((c) => c.text)).toEqual(['Eins', 'Zwei']);
+  });
+
+  it('refuses a damaged recording with several entry steps', () => {
+    const steps: RecordingStepRow[] = [
+      ...chain([
+        { guid: 'a', actor: MAREN, seconds: 5 },
+        { guid: 'b', actor: ERNST, seconds: 5 },
+      ]),
+      { guid: 'loose-1', actorSymbolRef: KARL, title: 'Karl', line: 'Ohne Verbindung' },
+      { guid: 'loose-2', actorSymbolRef: KARL, title: 'Karl', line: 'Auch ohne' },
+    ];
+    expect(() => fromScenarioSteps({ scenario: SCENARIO, steps })).toThrowError(/beschädigt: 3 Anfangsschritte/);
   });
 
   it('estimates a turn without a length, and keeps the time of a step that is no turn', () => {
@@ -127,14 +133,18 @@ describe('fromScenarioSteps', () => {
         { guid: 'h', actor: 'human', seconds: 7 },
         { guid: 'u', actor: 'https://example.org/portrait.png', line: 'Aus einer Session' },
         { guid: 'e', actor: MAREN, line: ' ', seconds: 3 },
+        { guid: 'r', actor: MAREN, line: JSON.stringify({ kind: 'review', schema: {}, data: { x: 1 } }), seconds: 4 },
+        { guid: 'n', actor: MAREN, line: JSON.stringify({ kind: 'review', data: {}, note: 'Weiter so' }), seconds: 2 },
         { guid: 'b', actor: ERNST, line: text },
       ]),
     });
     expect(recording.transcript.clips.map((c) => [c.guid, c.start])).toEqual([
       ['a', 0],
-      ['b', 20],
+      ['n', 24],
+      ['b', 26],
     ]);
-    expect(recording.transcript.clips[1].end).toBeCloseTo(20 + speakingSeconds(text));
+    expect(recording.transcript.clips[1].text).toBe('Weiter so');
+    expect(recording.transcript.clips[2].end).toBeCloseTo(26 + speakingSeconds(text));
   });
 
   it('makes the persona with the Group Role the moderator, else the first speaker', () => {
@@ -149,6 +159,7 @@ describe('fromScenarioSteps', () => {
 
     const unnamed = fromScenarioSteps({ scenario: SCENARIO, steps });
     expect(unnamed.moderator.name).toBe('Ernst');
+    expect(unnamed.moderator.assumed).toBe(true);
     expect(unnamed.study.screener?.participants.map((p) => p.name)).toEqual(['Maren']);
   });
 
@@ -166,16 +177,34 @@ describe('fromScenarioSteps', () => {
         { guid: 'g', actor: MAREN, seconds: 10, has: [OVERVIEW] },
       ]),
     });
-    expect(recording.files.map((s) => [s.guid, s.name, s.resourceRef, s.fileRef, s.start, s.end])).toEqual([
-      ['r_1', 'Stimulus material: Übersicht.png', OVERVIEW, 'file-overview', 10, 40],
-      ['r_2', 'Stimulus material: Kampagne1.png', CAMPAIGN_1, 'file-k1', 40, 50],
-      ['r_3', 'Stimulus material: Übersicht.png', OVERVIEW, 'file-overview', 60, 70],
+    expect(recording.files.map((s) => [s.guid, s.name, s.resourceRef, s.url, s.mimeType, s.start, s.end])).toEqual([
+      ['r_1', 'Stimulus material: Übersicht.png', OVERVIEW, 'https://media.example/overview.png', 'image/png', 10, 40],
+      ['r_2', 'Stimulus material: Kampagne1.png', CAMPAIGN_1, 'https://media.example/k1.jpg', 'image/jpeg', 40, 50],
+      ['r_3', 'Stimulus material: Übersicht.png', OVERVIEW, 'https://media.example/overview.png', 'image/png', 60, 70],
     ]);
     expect(recording.study.stimuli).toEqual([]);
     expect([...recording.topics]).toEqual([
       ['b', ['Was fällt Ihnen als Erstes auf? Wohin geht Ihr Blick zuerst?']],
       ['f', ['Was fällt Ihnen als Erstes auf? Wohin geht Ihr Blick zuerst?']],
     ]);
+  });
+
+  it('reads stimuli and topics from REFERENCES links as from HAS', () => {
+    const recording = fromScenarioSteps({
+      scenario: SCENARIO,
+      resources: RESOURCES,
+      steps: chain([
+        { guid: 'a', actor: MAREN, seconds: 10 },
+        { guid: 'b', actor: MAREN, seconds: 10, refs: [OVERVIEW, TOPIC] },
+        { guid: 'c', actor: ERNST, seconds: 10, refs: [OVERVIEW] },
+        { guid: 'd', actor: KARL, seconds: 10, refs: [CAMPAIGN_1] },
+      ]),
+    });
+    expect(recording.files.map((s) => [s.resourceRef, s.start, s.end])).toEqual([
+      [OVERVIEW, 10, 30],
+      [CAMPAIGN_1, 30, 40],
+    ]);
+    expect([...recording.topics]).toEqual([['b', ['Was fällt Ihnen als Erstes auf? Wohin geht Ihr Blick zuerst?']]]);
   });
 
   it('names the guide the scenario attaches as its source', () => {
@@ -190,7 +219,7 @@ describe('fromScenarioSteps', () => {
               guid: 'ac34fe04',
               line: 'Discussion Guide',
               description: ' ## A. Einstieg\n- Wie geht es Ihnen? ',
-              fileRefs: [],
+              files_: null,
               resourceRelationships_: [{ predicate: 'IS', resourceRef: INTERVIEW_GUIDE_TYPE }],
             },
           },
@@ -259,44 +288,136 @@ describe('topicQuestions', () => {
   });
 });
 
+describe('withRelationships', () => {
+  it('gives each step the relationships it owns, matched by owner guid in any case', () => {
+    const steps: RecordingStepRow[] = [{ guid: 'step-a' }, { guid: 'step-b' }, { guid: 'step-c' }];
+    const grouped = withRelationships(steps, [
+      { ownerRef: 'STEP-A', predicate: 'REFERENCES', resourceRef: OVERVIEW },
+      { ownerRef: 'step-a', predicate: 'HAS', resourceRef: TOPIC },
+      { ownerRef: 'step-b', predicate: 'REFERENCES', resourceRef: CAMPAIGN_1 },
+      { ownerRef: null, predicate: 'HAS', resourceRef: 'lost' },
+      { ownerRef: 'other', predicate: 'HAS', resourceRef: 'elsewhere' },
+    ]);
+    expect(grouped.map((s) => [s.guid, (s.resourceRelationships_ ?? []).map((r) => `${r.predicate}:${r.resourceRef}`)])).toEqual([
+      ['step-a', [`REFERENCES:${OVERVIEW}`, `HAS:${TOPIC}`]],
+      ['step-b', [`REFERENCES:${CAMPAIGN_1}`]],
+      ['step-c', []],
+    ]);
+  });
+});
+
+/** The five query guids, as the session's linked resources name them (made up). */
+const RECORDING_QUERIES: RecordingQueries = {
+  steps: 'q-steps',
+  scenario: 'q-scenario',
+  relationships: 'q-relationships',
+  resources: 'q-resources',
+  personas: 'q-personas',
+};
+
+describe('recording queries', () => {
+  const linked = (Object.keys(RECORDING_QUERY_KEYS) as (keyof RecordingQueries)[]).map((name) => ({
+    guid: RECORDING_QUERIES[name],
+    name: `❓${name}`,
+    key: RECORDING_QUERY_KEYS[name],
+    types: ['Query'],
+  }));
+
+  it('are found by their keys among the linked resources', () => {
+    expect(guidsByKey(linked, RECORDING_QUERY_KEYS)).toEqual(RECORDING_QUERIES);
+  });
+
+  it('name the keys the choreo does not link', () => {
+    const without = linked.filter((r) => r.guid !== 'q-steps' && r.guid !== 'q-personas');
+    expect(() => guidsByKey(without, RECORDING_QUERY_KEYS)).toThrowError(
+      /"recording-steps", "recording-personas"/,
+    );
+  });
+});
+
 describe('loadRecording', () => {
-  it('reads the scenario, the steps in pages, the resources they name and the moderator', async () => {
+  /** The published queries' answers, as the server gives them, with every call kept in order. */
+  function fakeServer(steps: RecordingStepRow[], personas: unknown[] = []) {
+    const calls: { query: string; variables: Record<string, unknown> }[] = [];
+    const answers: Record<string, (v: Record<string, unknown>) => unknown> = {
+      [RECORDING_QUERIES.steps]: () => ({ uxmData: { scenarioSteps: steps.map(({ resourceRelationships_, ...bare }) => bare) } }),
+      [RECORDING_QUERIES.scenario]: () => ({ uxmData: { scenarios: [SCENARIO] } }),
+      [RECORDING_QUERIES.relationships]: () => ({
+        uxmData: {
+          resourceRelationships: steps.flatMap((s) =>
+            (s.resourceRelationships_ ?? []).map((r) => ({ ownerRef: s.guid, ...r, parameterOverrides: [] })),
+          ),
+        },
+      }),
+      [RECORDING_QUERIES.personas]: () => ({ uxmData: { personas } }),
+      [RECORDING_QUERIES.resources]: (v) => ({
+        uxmData: { resources: RESOURCES.filter((r) => (v['guids'] as string[]).includes(r.guid)) },
+      }),
+    };
+    const run = async (query: string, variables: Record<string, unknown>) => {
+      calls.push({ query, variables });
+      const answer = answers[query];
+      if (!answer) throw new Error('unexpected query');
+      await Promise.resolve();
+      return answer(variables);
+    };
+    return { calls, run };
+  }
+
+  it('reads in three waves: steps + scenario, then relationships + personas, then resources', async () => {
     const turns: Turn[] = Array.from({ length: 201 }, (_, i) => ({
       guid: `step-${String(i).padStart(3, '0')}`,
       actor: i % 2 ? ERNST : MAREN,
       seconds: 2,
-      ...(i === 1 ? { has: [OVERVIEW] } : {}),
+      ...(i === 1 ? { refs: [OVERVIEW, TOPIC] } : {}),
     }));
-    const steps = chain(turns);
-    const calls: { document: string; variables?: Record<string, unknown> }[] = [];
-    const query = async (document: string, variables?: Record<string, unknown>) => {
-      calls.push({ document, variables });
-      if (document === RECORDING_BY_GUID) return { uxmData: { scenarios: [SCENARIO] } };
-      if (document === RECORDING_STEPS) {
-        const offset = variables!['offset'] as number;
-        return { uxmData: { scenarioSteps: steps.slice(offset, offset + (variables!['limit'] as number)) } };
-      }
-      if (document === RECORDING_RESOURCES) return { uxmData: { resources: RESOURCES } };
-      throw new Error('unexpected query');
+    const moderator = {
+      guid: ERNST,
+      name: 'Ernst',
+      resourceRelationships_: [
+        { resourceRef: MODERATOR_TRAIT.resourceRef, parameterOverrides: [{ parameterRef: MODERATOR_TRAIT.parameterRef, value: 'Moderator' }] },
+      ],
     };
-    const asked: string[][] = [];
-    const recording = await loadRecording('5df7377e', query, async (refs) => {
-      asked.push(refs);
-      return [ERNST];
-    });
+    const { calls, run } = fakeServer(chain(turns), [moderator, { guid: MAREN, name: 'Maren' }]);
+    const recording = await loadRecording('5df7377e', run, RECORDING_QUERIES);
 
-    expect(calls.filter((c) => c.document === RECORDING_STEPS).map((c) => c.variables!['offset'])).toEqual([0, 200]);
-    expect(calls.find((c) => c.document === RECORDING_RESOURCES)?.variables).toEqual({ guids: [OVERVIEW] });
-    expect(asked.map((refs) => [...refs].sort())).toEqual([[ERNST, MAREN].sort()]);
+    const order = (q: string) => calls.findIndex((c) => c.query === q);
+    expect(calls.map((c) => c.query)).toHaveLength(5);
+    expect(order(RECORDING_QUERIES.steps)).toBeLessThan(2);
+    expect(order(RECORDING_QUERIES.scenario)).toBeLessThan(2);
+    expect([order(RECORDING_QUERIES.relationships), order(RECORDING_QUERIES.personas)].sort()).toEqual([2, 3]);
+    expect(order(RECORDING_QUERIES.resources)).toBe(4);
+
+    const vars = (q: string) => calls.find((c) => c.query === q)!.variables;
+    expect(vars(RECORDING_QUERIES.steps)).toEqual({ scenario: '5df7377e' });
+    expect(vars(RECORDING_QUERIES.scenario)).toEqual({ scenario: '5df7377e' });
+    expect((vars(RECORDING_QUERIES.relationships)['owners'] as string[]).length).toBe(201);
+    expect([...(vars(RECORDING_QUERIES.personas)['guids'] as string[])].sort()).toEqual([ERNST, MAREN].sort());
+    expect([...(vars(RECORDING_QUERIES.resources)['guids'] as string[])].sort()).toEqual([OVERVIEW, TOPIC].sort());
+
     expect(recording.transcript.clips.length).toBe(201);
     expect(recording.transcript.duration).toBe(402);
     expect(recording.moderator.name).toBe('Ernst');
-    expect(recording.files.map((s) => [s.start, s.end])).toEqual([[2, 4]]);
+    expect(recording.moderator.assumed).toBeUndefined();
+    expect(recording.files.map((s) => [s.url, s.start, s.end])).toEqual([['https://media.example/overview.png', 2, 4]]);
+    expect([...recording.topics.keys()]).toEqual(['step-001']);
+    expect(recording.personaRows?.map((p) => p.guid)).toEqual([ERNST, MAREN]);
+  });
+
+  it('assumes the first speaker moderates when the personas cannot be read', async () => {
+    const { run } = fakeServer(chain([{ guid: 'a', actor: MAREN, seconds: 2 }, { guid: 'b', actor: ERNST, seconds: 2 }]));
+    const failing = async (query: string, variables: Record<string, unknown>) => {
+      if (query === RECORDING_QUERIES.personas) throw new Error('403');
+      return run(query, variables);
+    };
+    const recording = await loadRecording('5df7377e', failing, RECORDING_QUERIES);
+    expect(recording.moderator).toMatchObject({ name: 'Maren', assumed: true });
+    expect(recording.personaRows).toEqual([]);
   });
 
   it('says so when the repository has no such scenario', async () => {
-    const query = async (document: string) =>
-      document === RECORDING_BY_GUID ? { uxmData: { scenarios: [] } } : { uxmData: { scenarioSteps: [] } };
-    await expect(loadRecording('nope', query)).rejects.toThrowError(RecordingError);
+    const run = async (query: string) =>
+      query === RECORDING_QUERIES.scenario ? { uxmData: { scenarios: [] } } : { uxmData: { scenarioSteps: [] } };
+    await expect(loadRecording('nope', run, RECORDING_QUERIES)).rejects.toThrowError(RecordingError);
   });
 });

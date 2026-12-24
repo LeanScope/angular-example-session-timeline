@@ -1,11 +1,23 @@
+import { spokenTextOf } from './step-line';
 import { speakingSeconds } from './transcript-mapper';
 import { initialsOf, type Clip, type Guide, type Participant, type Stimulus } from './study.model';
 import type { ImportedDiscussion, RecordingSource } from './vtt-import';
+import { moderatorRefsFromPersonas } from './actor-traits';
+import {
+  readResources,
+  rowsOf,
+  shownFileOf,
+  type RelationshipRow,
+  type RecordingQueries,
+  type ResourceRow,
+  type RunPublished,
+} from './recording-queries';
+import type { PersonaRow } from './repository-personas';
 
 /**
- * A recorded discussion read straight from its repository: a `Conversation` scenario whose steps
- * are the turns. No `.vtt` in between, so every turn keeps its step guid, and what a step `HAS`
- * says what was on screen and which guide questions it was about.
+ * A recorded discussion read straight from its repository: a session record of the agent server
+ * whose steps are the turns. No `.vtt` in between, so every turn keeps its step guid, and what a
+ * step `HAS` or `REFERENCES` says what was on screen and which guide questions it was about.
  *
  * The rules are the ones the agent server's export follows (`leanscope-agent-server`,
  * `src/shared/transcript/`), so a recording looks the same read here or from its exported file:
@@ -15,87 +27,29 @@ import type { ImportedDiscussion, RecordingSource } from './vtt-import';
  * - A step's `duration.time` is the LENGTH of its turn. A turn starts where the turns before it
  *   end. A turn without a length gets the estimate a live session uses (`speakingSeconds`).
  * - Only a persona's step with text is a turn. Any other step is left out but keeps its recorded
- *   time on the clock.
- * - A resource a step `HAS` that owns a file was shown during that turn (a stimulus). A step that
- *   shows nothing neither ends nor extends a span.
+ *   time on the clock. A JSON envelope (`{"kind":"review",…}`) is no text, unless it carries a
+ *   `note` (`spokenTextOf`).
+ * - A resource a step `HAS` or `REFERENCES` that owns a file was shown during that turn (a stimulus),
+ *   at its public image URL. A step that shows nothing neither ends nor extends a span.
  * - A resource without a file is the turn's topic: its `description` lists the guide questions.
  * - The guide is a resource the scenario attaches that `IS` an `📋 Interview Guide`.
  *
- * Session records of the agent server are `Conversation` scenarios too (`customId`
- * `session_<token>`). They carry no lengths and no persona guids, so they are not offered.
+ * Which recordings are offered is not read here: the published query `released-recordings` lists
+ * the released ones (`released-recordings.ts`). A recording is read with the
+ * published queries of `RecordingQueries`, in three waves (`loadRecording`).
  */
-
-/** The recorded discussions of the token's repository. */
-export const RECORDINGS = `query Recordings($repositoryId: Int!) {
-  uxmData(repositoryId: $repositoryId) {
-    scenarios(where: { type: { eq: Conversation } }) {
-      guid: _guid
-      title
-      customId
-    }
-  }
-}`;
-
-/** One recording: its title and what it attaches (stimuli, guide). */
-export const RECORDING_BY_GUID = `query RecordingByGuid($repositoryId: Int!, $scenario: String!) {
-  uxmData(repositoryId: $repositoryId) {
-    scenarios(where: { _guid: { eq: $scenario } }) {
-      guid: _guid
-      title
-      summary
-      resourceRelationships_ {
-        resource_ {
-          guid: _guid
-          line
-          description
-          customId
-          fileRefs
-          resourceRelationships_ { predicate resourceRef }
-        }
-      }
-    }
-  }
-}`;
-
-/** A page of a recording's steps. The default order (listIndex, then guid) keeps pages stable. */
-export const RECORDING_STEPS = `query RecordingSteps($repositoryId: Int!, $scenario: String!, $limit: Int!, $offset: Int!) {
-  uxmData(repositoryId: $repositoryId) {
-    scenarioSteps(where: { scenarioRef: { eq: $scenario } }, limit: $limit, offset: $offset) {
-      guid: _guid
-      line
-      title
-      actorSymbolRef
-      listIndex
-      predecessorRefs
-      successorRefs
-      activeSuccessorRef
-      duration { time { hour minute second } }
-      resourceRelationships_ { predicate resourceRef }
-    }
-  }
-}`;
-
-/** The resources the steps name: a stimulus owns a file, a topic has the questions as text. */
-export const RECORDING_RESOURCES = `query RecordingResources($repositoryId: Int!, $guids: [String!]!) {
-  uxmData(repositoryId: $repositoryId) {
-    resources(where: { _guid: { in: $guids } }) {
-      guid: _guid
-      line
-      description
-      fileRefs
-    }
-  }
-}`;
 
 /** The `📋 Interview Guide` type every guide resource `IS` (agent server `resource-types.ts`). */
 export const INTERVIEW_GUIDE_TYPE = 'e62fbcd0-70ed-4dd6-80a5-c7e9b61256a9';
-const SESSION_RECORD = /^session_/i;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAGE = 200;
+/** The predicates by which a step names what was on screen and its topic. */
+const STEP_RESOURCE = new Set(['HAS', 'REFERENCES']);
 
+/** A recording to offer: its scenario guid, title and (ISO, when known) when it started. */
 export interface RecordingEntry {
   guid: string;
   title: string;
+  start?: string;
 }
 
 export interface RecordingScenarioRow {
@@ -105,8 +59,9 @@ export interface RecordingScenarioRow {
   customId?: string | null;
   resourceRelationships_?:
     | {
+        predicate?: string | null;
         resource_?:
-          | (RecordingResourceRow & {
+          | (ResourceRow & {
               customId?: string | null;
               resourceRelationships_?: { predicate?: string | null; resourceRef?: string | null }[] | null;
             })
@@ -128,12 +83,8 @@ export interface RecordingStepRow {
   resourceRelationships_?: { predicate?: string | null; resourceRef?: string | null }[] | null;
 }
 
-export interface RecordingResourceRow {
-  guid: string;
-  line?: string | null;
-  description?: string | null;
-  fileRefs?: string[] | null;
-}
+/** A resource a step names: a stimulus owns a file (and a public image), a topic has the questions as text. */
+export type RecordingResourceRow = ResourceRow;
 
 /** A recording that cannot be shown, with what is wrong. */
 export class RecordingError extends Error {
@@ -143,58 +94,71 @@ export class RecordingError extends Error {
   }
 }
 
-/** A recording read from its repository: a `.vtt`'s content, plus what only the steps know. */
-export type RepositoryRecording = ImportedDiscussion & Required<Pick<ImportedDiscussion, 'topics'>>;
-
-/** `RepositoryResourcesService.query`. */
-export type RunQuery = (document: string, variables?: Record<string, unknown>) => Promise<unknown>;
-
-/** The recordings to offer, by title: `Conversation` scenarios that are no session record. */
-export function toRecordings(data: unknown): RecordingEntry[] {
-  const rows = (data as { uxmData?: { scenarios?: RecordingScenarioRow[] | null } } | null)?.uxmData?.scenarios ?? [];
-  return rows
-    .filter((row) => !SESSION_RECORD.test(row.customId?.trim() ?? ''))
-    .map((row) => ({ guid: row.guid, title: row.title?.trim() || row.guid }))
-    .sort((a, b) => a.title.localeCompare(b.title, 'de', { numeric: true }));
-}
+/**
+ * A recording read from its repository: a `.vtt`'s content, plus what only the steps know, and
+ * the rows of its speakers as ❓Personas by guid read them (so they are not read again).
+ */
+export type RepositoryRecording = ImportedDiscussion &
+  Required<Pick<ImportedDiscussion, 'topics'>> & { personaRows?: PersonaRow[] };
 
 /**
- * Reads one recording: the scenario, all its steps (in pages), the resources the steps name and
- * who of the speakers is the moderator (`moderators`, e.g. `MODERATORS_BY_GUID`).
+ * Reads one recording with the published queries, ordered by what each read needs:
+ *
+ * 1. ❓Steps of a scenario and ❓Scenario with its resources, in parallel;
+ * 2. ❓Relationships by owner (the step guids) and ❓Personas by guid (the speakers), in parallel;
+ *    the relationships, grouped by owner, are each step's links;
+ * 3. ❓Resources by guid (what the steps link to).
+ *
+ * The moderator is the speaker whose persona has the Group Role `Moderator` (`MODERATOR_TRAIT`).
  */
 export async function loadRecording(
   scenarioGuid: string,
-  query: RunQuery,
-  moderators: (personaRefs: string[]) => Promise<string[]> = async () => [],
+  run: RunPublished,
+  queries: RecordingQueries,
 ): Promise<RepositoryRecording> {
-  const scenario = query(RECORDING_BY_GUID, { scenario: scenarioGuid }).then(
-    (data) => (data as { uxmData?: { scenarios?: RecordingScenarioRow[] | null } } | null)?.uxmData?.scenarios?.[0],
-  );
-  const steps: RecordingStepRow[] = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const data = await query(RECORDING_STEPS, { scenario: scenarioGuid, limit: PAGE, offset });
-    const page = (data as { uxmData?: { scenarioSteps?: RecordingStepRow[] | null } } | null)?.uxmData?.scenarioSteps ?? [];
-    steps.push(...page);
-    if (page.length < PAGE) break;
-  }
-  const found = await scenario;
-  if (!found) throw new RecordingError('Die Aufzeichnung gibt es in diesem Repository nicht.');
+  const [stepsData, scenarioData] = await Promise.all([
+    run(queries.steps, { scenario: scenarioGuid }),
+    run(queries.scenario, { scenario: scenarioGuid }),
+  ]);
+  const scenario = rowsOf<RecordingScenarioRow>(scenarioData, 'scenarios')[0];
+  if (!scenario) throw new RecordingError('Die Aufzeichnung gibt es in diesem Repository nicht.');
+  const bare = rowsOf<RecordingStepRow>(stepsData, 'scenarioSteps');
 
-  const named = [...new Set(steps.flatMap((s) => resourceRefsOf(s)))];
-  const resources: RecordingResourceRow[] = [];
-  for (let i = 0; i < named.length; i += PAGE) {
-    const data = await query(RECORDING_RESOURCES, { guids: named.slice(i, i + PAGE) });
-    resources.push(...((data as { uxmData?: { resources?: RecordingResourceRow[] | null } } | null)?.uxmData?.resources ?? []));
+  const speakers = [...new Set(bare.map((s) => speakerOf(s)).filter((s): s is string => !!s))];
+  const [relationshipsData, personasData] = await Promise.all([
+    bare.length ? run(queries.relationships, { owners: bare.map((s) => s.guid) }) : Promise.resolve(null),
+    speakers.length ? run(queries.personas, { guids: speakers }).catch(() => null) : Promise.resolve(null),
+  ]);
+  const steps = withRelationships(bare, rowsOf<RelationshipRow>(relationshipsData, 'resourceRelationships'));
+  const personaRows = rowsOf<PersonaRow>(personasData, 'personas');
+
+  const resources = await readResources(run, queries.resources, steps.flatMap((s) => resourceRefsOf(s)));
+  return {
+    ...fromScenarioSteps({ scenario, steps, resources, moderatorRefs: moderatorRefsFromPersonas(personaRows) }),
+    personaRows,
+  };
+}
+
+/** The steps, each with the relationships it owns (`ownerRef`), as the nested field would give them. */
+export function withRelationships(
+  steps: readonly RecordingStepRow[],
+  relationships: readonly RelationshipRow[],
+): RecordingStepRow[] {
+  const byOwner = new Map<string, { predicate?: string | null; resourceRef?: string | null }[]>();
+  for (const r of relationships) {
+    const owner = r.ownerRef?.trim().toLowerCase();
+    if (!owner) continue;
+    const list = byOwner.get(owner) ?? [];
+    list.push({ predicate: r.predicate ?? null, resourceRef: r.resourceRef ?? null });
+    byOwner.set(owner, list);
   }
-  const speakers = [...new Set(steps.map((s) => speakerOf(s)).filter((s): s is string => !!s))];
-  const moderatorRefs = speakers.length ? await moderators(speakers).catch(() => []) : [];
-  return fromScenarioSteps({ scenario: found, steps, resources, moderatorRefs });
+  return steps.map((step) => ({ ...step, resourceRelationships_: byOwner.get(step.guid.toLowerCase()) ?? [] }));
 }
 
 export interface RecordingInput {
   scenario: RecordingScenarioRow;
   steps: readonly RecordingStepRow[];
-  /** The resources the steps name (`RECORDING_RESOURCES`). */
+  /** The resources the steps name (❓Resources by guid). */
   resources?: readonly RecordingResourceRow[];
   /** Persona guids with the Group Role `Moderator`. Without exactly one of the speakers among them, the first speaker moderates. */
   moderatorRefs?: Iterable<string>;
@@ -204,14 +168,14 @@ export interface RecordingInput {
 export function fromScenarioSteps(input: RecordingInput): RepositoryRecording {
   const title = input.scenario.title?.trim() || 'Gruppendiskussion';
   const resources = new Map((input.resources ?? []).map((r) => [r.guid.toLowerCase(), r]));
-  const fileOf = (guid: string) => resources.get(guid)?.fileRefs?.map((f) => f.trim()).find(Boolean);
+  const hasFile = (guid: string) => !!shownFileOf(resources.get(guid));
 
   // The turns on the clock.
   const turns: { step: RecordingStepRow; speaker: string; text: string; start: number; end: number }[] = [];
   const clock: { step: RecordingStepRow; start: number; end: number }[] = [];
   let at = 0;
   for (const step of activeBranch(input.steps)) {
-    const text = step.line?.replace(/\s+/g, ' ').trim() ?? '';
+    const text = spokenTextOf(step.line).replace(/\s+/g, ' ').trim();
     const speaker = speakerOf(step);
     const recorded = lengthOf(step);
     const length = text && speaker ? (recorded ?? speakingSeconds(text)) : (recorded ?? 0);
@@ -227,7 +191,8 @@ export function fromScenarioSteps(input: RecordingInput): RepositoryRecording {
   const speakers = [...new Set(turns.map((t) => t.speaker))];
   const given = new Set([...(input.moderatorRefs ?? [])].map((g) => g.trim().toLowerCase()));
   const moderating = speakers.filter((s) => given.has(s));
-  const moderatorGuid = moderating.length === 1 ? moderating[0] : speakers[0];
+  const assumed = moderating.length !== 1;
+  const moderatorGuid = assumed ? speakers[0] : moderating[0];
   const nameOf = new Map<string, string>();
   for (const turn of turns) {
     if (!nameOf.has(turn.speaker)) nameOf.set(turn.speaker, turn.step.title?.trim() || turn.speaker);
@@ -250,7 +215,7 @@ export function fromScenarioSteps(input: RecordingInput): RepositoryRecording {
   const topics = new Map<string, string[]>();
   for (const { step } of turns) {
     const texts = resourceRefsOf(step)
-      .filter((ref) => resources.has(ref) && !fileOf(ref))
+      .filter((ref) => resources.has(ref) && !hasFile(ref))
       .flatMap((ref) => (resources.get(ref)!.description ?? '').split(/\r?\n/))
       .map((line) => line.trim())
       .filter(Boolean);
@@ -268,7 +233,13 @@ export function fromScenarioSteps(input: RecordingInput): RepositoryRecording {
       duration: clips.reduce((max, c) => Math.max(max, c.end), 0),
       scenarioGuid: input.scenario.guid,
     },
-    moderator: { guid: moderatorGuid, name: nameOf.get(moderatorGuid)!, imageUrl: null, color: null },
+    moderator: {
+      guid: moderatorGuid,
+      name: nameOf.get(moderatorGuid)!,
+      imageUrl: null,
+      color: null,
+      ...(assumed ? { assumed: true } : {}),
+    },
     personaRefs: speakers,
     files: shownSpans(clock, resources),
     sources: sourcesOf(input.scenario),
@@ -320,23 +291,30 @@ function lengthOf(step: RecordingStepRow): number | undefined {
   return seconds > 0 ? seconds : undefined;
 }
 
+/** The resources a step `HAS` or `REFERENCES`: a stimulus owns a file, a topic does not. */
 function resourceRefsOf(step: RecordingStepRow): string[] {
   const refs = (step.resourceRelationships_ ?? [])
-    .filter((r) => r.predicate === 'HAS' && r.resourceRef?.trim())
+    .filter((r) => STEP_RESOURCE.has(r.predicate?.trim().toUpperCase() ?? '') && r.resourceRef?.trim())
     .map((r) => r.resourceRef!.trim().toLowerCase());
   return [...new Set(refs)];
 }
 
 /**
- * The active branch from the entry step. A chain that cannot be walked (no single entry, or a
- * fork without an active successor) is taken in creation order instead.
+ * The active branch from the entry step. A fork without an active successor is taken in creation
+ * order instead. Several entry steps mean the recording is damaged (e.g. written by an earlier
+ * version of its source conversation): that is an error, not a guess at the order.
  */
 function activeBranch(steps: readonly RecordingStepRow[]): RecordingStepRow[] {
   const byGuid = new Map(steps.map((s) => [s.guid, s]));
   const inCreationOrder = () =>
     [...steps].sort((a, b) => (a.listIndex ?? 0) - (b.listIndex ?? 0) || a.guid.localeCompare(b.guid));
   const entries = steps.filter((s) => !(s.predecessorRefs ?? []).some((ref) => byGuid.has(ref)));
-  if (entries.length !== 1) return inCreationOrder();
+  if (entries.length > 1) {
+    throw new RecordingError(
+      `Die Aufzeichnung ist beschädigt: ${entries.length} Anfangsschritte statt einem. Bitte in LeanScope prüfen oder die Freigabe zurücknehmen.`,
+    );
+  }
+  if (!entries.length) return inCreationOrder();
 
   const branch: RecordingStepRow[] = [];
   const seen = new Set<string>();
@@ -358,7 +336,7 @@ function shownSpans(
   clock: readonly { step: RecordingStepRow; start: number; end: number }[],
   resources: ReadonlyMap<string, RecordingResourceRow>,
 ): Stimulus[] {
-  const fileOf = (guid: string) => resources.get(guid)?.fileRefs?.map((f) => f.trim()).find(Boolean);
+  const fileOf = (guid: string) => shownFileOf(resources.get(guid));
   const spans: { resourceRef: string; start: number; end: number }[] = [];
   const open = new Map<string, { start: number; end: number }>();
   const close = (resourceRef: string) => {
@@ -383,12 +361,12 @@ function shownSpans(
     .sort((a, b) => a.start - b.start || a.end - b.end)
     .map((span, i) => {
       const resource = resources.get(span.resourceRef)!;
+      const file = fileOf(span.resourceRef)!;
       return {
         guid: `r_${i + 1}`,
         name: resource.line?.trim() || `Stimulus ${i + 1}`,
-        url: '',
-        mimeType: '',
-        fileRef: fileOf(span.resourceRef)!,
+        url: file.url,
+        mimeType: file.mimeType,
         resourceRef: resource.guid,
         start: span.start,
         end: span.end,
@@ -406,13 +384,11 @@ function sourcesOf(scenario: RecordingScenarioRow): RecordingSource[] {
       (r) => r.predicate === 'IS' && r.resourceRef?.trim().toLowerCase() === INTERVIEW_GUIDE_TYPE,
     );
     if (!isGuide) continue;
-    const fileRef = resource.fileRefs?.map((f) => f.trim()).find(Boolean);
     const text = resource.description?.trim();
     sources.push({
       key: resource.customId?.trim() || `s_${sources.length + 1}`,
       name: resource.line?.trim() ?? '',
       resourceRef: resource.guid,
-      ...(fileRef ? { fileRef } : {}),
       ...(text ? { text } : {}),
     });
   }

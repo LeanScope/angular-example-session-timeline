@@ -1,29 +1,20 @@
+import { shownFileOf, type ResourceRow } from './recording-queries';
 import type { Stimulus } from './study.model';
 
-/** Reads a repository file: a URL to show it and its own MIME type (`RepositoryResourcesService.file`). */
-export type ReadRepositoryFile = (resourceRef: string, fileRef: string) => Promise<{ url: string; mimeType: string }>;
-
 /**
- * Fetches the stimuli a recording keeps in its repository (`resourceRef` + `fileRef`) and returns
- * the ones that loaded, each with its `url`.
+ * The stimuli a recording keeps in its repository (`resourceRef`), each with its resource's public
+ * image URL (❓Resources by guid: `image_.fullSizePublicUrl`, no Bearer needed). Returns only the
+ * ones that have one; a stimulus that already has a `url` is kept as it is.
  *
- * The MIME type is the file's own: a stimulus the manifest gave none (the server's export never
- * does) takes it from the fetched file, one that states it keeps its own. A file that occurs
- * several times (a stimulus comes back later, or is compared with another) is fetched once.
+ * The MIME type is the file's own: a stimulus the manifest gave none takes it from the resource's
+ * file, one that states it keeps its own.
  */
-export async function loadRepositoryStimuli(files: Stimulus[], read: ReadRepositoryFile): Promise<Stimulus[]> {
-  const fetched = new Map<string, ReturnType<ReadRepositoryFile>>();
-  const once = (resourceRef: string, fileRef: string) => {
-    const id = `${resourceRef}/${fileRef}`.toLowerCase();
-    let file = fetched.get(id);
-    if (!file) fetched.set(id, (file = read(resourceRef, fileRef)));
-    return file;
-  };
-  const settled = await Promise.allSettled(
-    files.map(async (s): Promise<Stimulus> => {
-      const file = await once(s.resourceRef!, s.fileRef!);
-      return { ...s, url: file.url, mimeType: s.mimeType || file.mimeType };
-    }),
-  );
-  return settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+export function withPublicImages(files: readonly Stimulus[], resources: readonly ResourceRow[]): Stimulus[] {
+  const byGuid = new Map(resources.map((r) => [r.guid.trim().toLowerCase(), r]));
+  return files.flatMap((s): Stimulus[] => {
+    if (s.url) return [s];
+    const file = shownFileOf(byGuid.get(s.resourceRef?.trim().toLowerCase() ?? ''));
+    if (!file?.url) return [];
+    return [{ ...s, url: file.url, mimeType: s.mimeType || file.mimeType }];
+  });
 }

@@ -1,23 +1,44 @@
 import { DOCUMENT, Injectable, inject } from '@angular/core';
+import { APP_URL_PARAMS, type SupportMode } from '../app-address';
 import { LEANSCOPE_CONFIG } from '../leanscope.config';
 
 /** The loader's path on the agent server's UI, and the title of the iframe it creates. */
 const LOADER_PATH = '/embed/support-embed.js';
 const IFRAME_TITLE = 'Support widget';
-/** Gap between an anchor element and the minimized widget (px). */
+/** Gap between an anchor element and the parked widget (px). */
 const ANCHOR_GAP = 12;
 
-/** Display parameters of the server's UI that the widget takes over from the app's own URL. */
-export interface SupportWidgetParams {
-  /** The theme guid LeanScope opened the app with (`?theme=`), e.g. the choreo's theme. */
-  theme?: string | null;
-  /** `?themeMode=`, e.g. `follow`. */
-  themeMode?: string | null;
+/**
+ * How the widget presents itself (agent server 0.200.0):
+ * - `minimized`: parked, the avatar circle only;
+ * - `hint`: parked too, the avatar with a short quick message beside it (once per new question
+ *   that arrives while parked). A wider box, but still the pill at its anchor;
+ * - `modal`, `fullscreen`: open.
+ */
+export type WidgetState = 'minimized' | 'hint' | 'modal' | 'fullscreen';
+
+/** The widget is the pill (`minimized` or `hint`): it sits at the host's anchor. */
+export function isParked(state: WidgetState | undefined): boolean {
+  return state === 'minimized' || state === 'hint';
+}
+
+/** How the page wants the widget (agent server 0.206.0 reads both from the widget's URL). */
+export interface WidgetOptions {
+  /**
+   * How it accompanies the session, under the same name as on the app's address
+   * (`supportMode`). `off` puts nothing on the URL: the widget behaves as for every enduser.
+   */
+  supportMode?: SupportMode;
+  /**
+   * The field keys the app answers in its own UI (`hostSlots`): for a form that asks only for
+   * these, the widget points to the app instead of showing a second form.
+   */
+  hostSlots?: readonly string[];
 }
 
 /** The widget's own geometry, as it tells the loader (`lsa/support/geometry`). */
 interface Geometry {
-  state: 'minimized' | 'modal' | 'fullscreen';
+  state: WidgetState;
   left: number;
   top: number;
   width: number;
@@ -32,9 +53,9 @@ interface Geometry {
  * iframe: `show()` points it at the new session, `hide()` takes it off the page until then.
  * Without `agentUiUrl` in the configuration there is no widget, and `available` is false.
  *
- * `anchorTo()` puts the minimized widget next to an element, e.g. the place where the session's
- * current question is answered. The widget cannot be told where to sit yet, so for now the app
- * moves the loader's iframe while the widget is minimized (the widget still draws itself in its
+ * `anchorTo()` puts the parked widget (`isParked`) next to an element, e.g. the place where the
+ * session's current question is answered. The widget cannot be told where to sit yet, so for now
+ * the app moves the loader's iframe while the widget is parked (the widget still draws itself in its
  * box). It also posts `lsa/support/anchor`, for a widget that will place itself (see
  * docs/agent-server-widget-plan.md); once it does, the iframe move can go.
  */
@@ -51,13 +72,18 @@ export class SupportWidget {
   /** Whether the app can show the widget at all. */
   readonly available = this.origin !== '';
 
-  /** Shows the chat of the session with this token, in the theme the app was opened with. */
-  show(sessionToken: string, params: SupportWidgetParams = {}): void {
+  /**
+   * Shows the chat of the session with this token. It wears the session's own theme: the server's
+   * UI reads it from the session (0.200.0), nothing on the URL pins it. The same token and options
+   * keep the iframe as it is (no reload), so its chat stays.
+   */
+  show(sessionToken: string, options: WidgetOptions = {}): void {
     if (!this.available) return;
-    const query = new URLSearchParams({ sessionToken });
-    if (params.theme) query.set('theme', params.theme);
-    if (params.themeMode) query.set('themeMode', params.themeMode);
-    query.set('appShell', 'widget');
+    const query = new URLSearchParams({ sessionToken, appShell: 'widget' });
+    if (options.supportMode && options.supportMode !== 'off') {
+      query.set(APP_URL_PARAMS.supportMode, options.supportMode);
+    }
+    if (options.hostSlots?.length) query.set('hostSlots', options.hostSlots.join(','));
     const src = `${this.origin}/?${query}`;
     if (src === this.shownSrc) return;
     this.shownSrc = src;
@@ -81,7 +107,7 @@ export class SupportWidget {
     this.sync();
   }
 
-  /** Puts the minimized widget next to `element`; null gives it its own place back. */
+  /** Puts the parked widget next to `element`; null gives it its own place back. */
   anchorTo(element: HTMLElement | null): void {
     if (element === this.anchor) return;
     this.anchor = element;
@@ -125,12 +151,12 @@ export class SupportWidget {
     });
   }
 
-  /** Moves the minimized widget next to the anchor, or back to where the widget put itself. */
+  /** Moves the parked widget next to the anchor, or back to where the widget put itself. */
   private place(): void {
     const iframe = this.iframe();
     const geometry = this.geometry;
     const win = this.document.defaultView;
-    if (!iframe || !geometry || !win || geometry.state !== 'minimized') return;
+    if (!iframe || !geometry || !win || !isParked(geometry.state)) return;
     if (!this.anchor?.isConnected) {
       iframe.style.left = `${geometry.left}px`;
       iframe.style.top = `${geometry.top}px`;
@@ -148,10 +174,14 @@ export class SupportWidget {
     iframe.style.top = `${top}px`;
   }
 
-  /** Tells the widget where its anchor is (`lsa/support/anchor`; ignored by today's widget). */
+  /**
+   * Tells the widget where its anchor is (`lsa/support/anchor`; ignored by today's widget).
+   * Not while hidden: the iframe then shows `about:blank`, and a message for the widget's origin
+   * would only make the browser log an origin mismatch.
+   */
   private post(): void {
     const target = this.iframe()?.contentWindow;
-    if (!target || !this.origin) return;
+    if (!target || !this.origin || !this.shownSrc) return;
     const rect = this.anchor?.getBoundingClientRect();
     try {
       target.postMessage(

@@ -1,34 +1,38 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Router } from '@angular/router';
 import { answerFields } from '../../../leanscope/answer-fields';
-import { placeId, slotOf, type SlotPlace } from '../model/slots';
-import { DiscussionUiState, type DiscussionView } from './discussion-ui.state';
-import { DiscussionService } from './discussion.service';
-import type { DropZone, IngestJob } from './ingest.service';
+import { LeanScopeSessionBinding, type Encode } from '../../../leanscope/binding/session-binding';
+import { SLOT_PLACES, placeId, type SlotPlace } from '../model/slots';
+import { DiscussionUiState } from './discussion-ui.state';
+import { askedPlaceOf } from './session-areas';
+import type { DocumentJob, DropZone } from '../model/drop-zones';
+
+/** The slot (its key in the session binding) each drop zone answers. */
+const ZONE_SLOT = Object.fromEntries(
+  Object.entries(SLOT_PLACES).flatMap(([key, place]) => (place.kind === 'zone' ? [[place.zone, key]] : [])),
+) as Partial<Record<DropZone, string>>;
 
 /**
  * The choreo's input slots, answered where the app has a place for them.
  *
- * When the discussion session asks for a slot the app knows (by facet guid, see `slots.ts`), the
- * app goes there (the "Studie" view for documents, the timeline for the cast) and highlights the
- * place until it is answered. A document dropped on its zone answers the slot; one dropped before
- * the session asks for it is held and goes in as soon as it does, without going there.
+ * When the discussion session asks for a slot the app knows (by its key, see `slots.ts`), the app
+ * highlights its place until it is answered: a track head of the timeline for the cast. A document
+ * dropped on the timeline is the value of its slot in the session binding: it goes in at once
+ * when the session asks for it, else as soon as it does. This service adds what the user sees of
+ * that: the status line of each document.
  */
 @Injectable()
 export class SlotService {
-  private readonly discussion = inject(DiscussionService);
+  private readonly binding = inject(LeanScopeSessionBinding);
   private readonly ui = inject(DiscussionUiState);
-  private readonly router = inject(Router);
-  private readonly session = this.discussion.session;
+  private readonly session = this.binding.session;
 
-  /** Files dropped before their slot was asked for, by zone. */
-  private readonly held = new Map<DropZone, { files: File[]; job: number }>();
-  private readonly _jobs = signal<IngestJob[]>([]);
-  /** Job ids apart from the ingest service's, as both lists show side by side. */
-  private seq = 1_000_000;
+  /** The status line of the document held for each zone, until its slot took it. */
+  private readonly held = new Map<DropZone, number>();
+  private readonly _jobs = signal<DocumentJob[]>([]);
+  private seq = 0;
 
   /** The place of the slot the session asks for right now, if the app has one. */
-  readonly asked = computed<SlotPlace | null>(() => slotOf(this.session.pendingQuestion()));
+  readonly asked = computed<SlotPlace | null>(() => askedPlaceOf(this.binding));
   /** What the session said when it asked, for the highlighted place. */
   readonly askedText = computed(() => {
     const question = this.session.pendingQuestion();
@@ -38,31 +42,17 @@ export class SlotService {
   readonly jobs = this._jobs.asReadonly();
 
   constructor() {
-    // Acts once per question: the pending question is read again after every step, and the user
-    // may have moved on to another view meanwhile.
-    let handled: string | null = null;
+    // The asked place is highlighted where the user looks (the timeline reads it from there).
     effect(() => {
-      const question = this.session.pendingQuestion();
       const place = this.asked();
-      untracked(() => {
-        this.ui.askedPlace.set(place ? placeId(place) : null);
-        if (!question || !place || question.guid === handled) return;
-        handled = question.guid;
-        if (place.kind === 'zone' && this.held.has(place.zone)) {
-          const { files, job } = this.held.get(place.zone)!;
-          this.held.delete(place.zone);
-          void this.submitFiles(place.zone, files, job);
-          return;
-        }
-        this.go(place.kind === 'zone' ? 'study' : 'discussion');
-      });
+      untracked(() => this.ui.askedPlace.set(place ? placeId(place) : null));
     });
   }
 
-  /** Whether drops go to the session (rather than to the ingest choreo). */
+  /** Whether there is a session for drops to go to. */
   readonly active = computed(() => this.session.session() !== null);
 
-  jobsOf(zone: DropZone): IngestJob[] {
+  jobsOf(zone: DropZone): DocumentJob[] {
     return this._jobs()
       .filter((j) => j.zone === zone)
       .reverse();
@@ -70,47 +60,51 @@ export class SlotService {
 
   dismiss(id: number): void {
     this._jobs.update((jobs) => jobs.filter((j) => j.id !== id));
-    for (const [zone, held] of this.held) if (held.job === id) this.held.delete(zone);
+    for (const [zone, job] of this.held) {
+      if (job !== id) continue;
+      this.held.delete(zone);
+      const slot = ZONE_SLOT[zone];
+      if (slot) this.binding.slot(slot).release();
+    }
   }
 
   /** Files dropped on a zone: they answer its slot now, or as soon as the session asks for it. */
   drop(zone: DropZone, files: File[]): void {
-    if (files.length === 0) return;
-    const place = this.asked();
+    const key = ZONE_SLOT[zone];
+    if (files.length === 0 || !key) return;
     const previous = this.held.get(zone);
-    if (previous) this.dismiss(previous.job);
+    if (previous !== undefined) this.dismiss(previous);
+    const slot = this.binding.slot(key);
     const job = this.addJob(zone, files);
-    if (place?.kind === 'zone' && place.zone === zone) {
-      void this.submitFiles(zone, files, job);
-    } else {
-      this.held.set(zone, { files, job });
+    this.held.set(zone, job);
+    if (!slot.asked()) {
       this.update(job, { state: 'reading', message: 'Wird übergeben, sobald danach gefragt wird.' });
     }
-  }
-
-  private async submitFiles(zone: DropZone, files: File[], job: number): Promise<void> {
-    const question = this.session.pendingQuestion();
-    const field = question && answerFields(question).find((f) => f.kind === 'file');
-    if (!field) {
-      this.update(job, { state: 'error', message: 'Die Frage nimmt keine Datei an.' });
-      return;
-    }
-    this.update(job, { state: 'uploading', message: 'Wird übergeben …' });
-    const refs = (field.multiple ? files : files.slice(0, 1)).map((f) => this.session.parkFile(f));
-    const ok = await this.session.submit({ [field.key]: field.multiple ? refs : refs[0] });
-    this.update(
-      job,
-      ok
-        ? { state: 'done', message: 'Übergeben.' }
-        : { state: 'error', message: this.session.error() ?? 'Nicht angenommen.' },
-    );
-    if (!ok && this.asked()?.kind === 'zone') this.held.set(zone, { files, job });
-  }
-
-  private go(view: DiscussionView): void {
-    void this.router.navigate([], {
-      queryParams: { view: view === 'study' ? null : view },
-      queryParamsHandling: 'merge',
+    let refused = 'Nicht angenommen.';
+    // The bytes are parked when the session asks: its question says how many files it takes.
+    const encode: Encode = (ask) => {
+      const field = answerFields(ask.question).find((f) => f.kind === 'file');
+      if (!field) {
+        refused = 'Die Frage nimmt keine Datei an.';
+        throw new Error(refused);
+      }
+      this.update(job, { state: 'uploading', message: 'Wird übergeben …' });
+      const refs = (field.multiple ? files : files.slice(0, 1)).map((f) => this.session.parkFile(f));
+      return field.multiple ? refs : refs[0];
+    };
+    void slot.set(files, encode).then((outcome) => {
+      // Replaced by a later drop, or dismissed: its status line is gone already.
+      if (outcome === 'replaced') return;
+      if (this.held.get(zone) === job) this.held.delete(zone);
+      this.update(
+        job,
+        outcome === 'taken'
+          ? { state: 'done', message: 'Übergeben.' }
+          : {
+              state: 'error',
+              message: outcome === 'dropped' ? 'Die Sitzung ist beendet.' : (this.session.error() ?? refused),
+            },
+      );
     });
   }
 
@@ -123,7 +117,7 @@ export class SlotService {
     return id;
   }
 
-  private update(id: number, patch: Partial<IngestJob>): void {
+  private update(id: number, patch: Partial<DocumentJob>): void {
     this._jobs.update((jobs) => jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)));
   }
 }

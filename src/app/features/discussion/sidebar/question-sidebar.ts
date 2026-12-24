@@ -7,7 +7,6 @@ import {
   effect,
   inject,
   input,
-  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -16,19 +15,19 @@ import {
   initialsOf,
   type Guide,
   type GuideBlock,
-  type GuideQuestion,
   type Participant,
   type Transcript,
 } from '../model/study.model';
 import { BrokenImages } from '../shared/broken-images';
 import { DiscussionUiState } from '../state/discussion-ui.state';
+import { durationLabel } from '../timeline/time-format';
 
 /**
  * The guide's interview questions (not the research questions), grouped by block and coded with
  * coloured badges, one open at a time. A question every participant has answered is ticked.
  * Opening a question highlights its badges on the timeline; a badge on the timeline scrolls it
  * into view here.
- * One red dot on the chain marks where the timeline is (the hover position while scrubbing, else
+ * One accent-coloured dot on the chain marks where the timeline is (the hover position while scrubbing, else
  * the cursor): it sits on that moment's question, which is kept in view.
  * Hovering the chain scrubs the other way round: the dot jumps to the asked question nearest the
  * mouse and the timeline shows where it was asked; a click there moves the cursor to it.
@@ -40,8 +39,13 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
   template: `
     <div class="head">
       <h2><ds-icon name="book" /> Leitfaden</h2>
-      @if (guide(); as g) {
-        <span class="count">{{ questionCount() }} Fragen · {{ g.totalMinutes }} min</span>
+      @if (guide()) {
+        <span class="count"
+          >{{ questionCount() }} Fragen
+          @if (transcript().duration > 0) {
+            · {{ duration(transcript().duration) }}
+          }
+        </span>
       }
     </div>
 
@@ -61,7 +65,7 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
               @if (blockDone(block)) {
                 <span class="visually-hidden">(erledigt)</span>
               }
-              {{ block.title }} <span class="minutes">{{ block.minutes }} min</span>
+              {{ block.title }}
             </h3>
             <ul>
               @for (q of block.questions; track q.key) {
@@ -107,11 +111,6 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
                           <p class="meta">Noch nicht besprochen.</p>
                         }
                       }
-                      @if (analysable()) {
-                        <button type="button" class="analyse" (click)="analyse.emit(q)">
-                          <ds-icon name="chart" /> Auswerten
-                        </button>
-                      }
                     </div>
                   }
                 </li>
@@ -152,8 +151,7 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
       font-size: var(--text-md);
     }
     .count,
-    .meta,
-    .minutes {
+    .meta {
       color: var(--color-muted);
       font-size: var(--text-xs);
       font-weight: 400;
@@ -262,7 +260,7 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
       border-radius: var(--radius-pill);
       background: var(--color-bg);
     }
-    /* Asked: a filled grey pearl. Only the cursor's dot is red. */
+    /* Asked: a filled grey pearl. Only the cursor's dot takes the accent colour. */
     h3 + ul > li[data-state='asked']::before {
       background: var(--color-border);
     }
@@ -278,7 +276,7 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
       width: 0.5rem;
       height: 0.5rem;
       border-radius: var(--radius-pill);
-      background: var(--color-danger);
+      background: var(--color-accent);
       box-shadow: 0 0 0 2px var(--color-bg);
       pointer-events: none;
       transition: transform 0.35s ease-in-out;
@@ -368,24 +366,6 @@ import { DiscussionUiState } from '../state/discussion-ui.state';
       height: 100%;
       object-fit: cover;
     }
-    .analyse {
-      display: inline-flex;
-      gap: var(--space-2);
-      align-items: center;
-      align-self: flex-start;
-      margin-top: var(--space-2);
-      padding: var(--space-1) var(--space-3);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-pill);
-      background: var(--color-surface);
-      color: var(--color-text);
-      font-size: var(--text-xs);
-      font-weight: 600;
-    }
-    .analyse:hover {
-      border-color: var(--color-accent);
-      color: var(--color-accent);
-    }
     .empty {
       margin: 0;
       padding: var(--space-3);
@@ -402,14 +382,12 @@ export class QuestionSidebar {
   readonly loading = input(false);
   /** The participants, for the portraits in front of their answers. */
   readonly participants = input<readonly Participant[]>([]);
-  /** Shows "Auswerten" under an open question (the Analyse view). */
-  readonly analysable = input(false);
-  /** "Auswerten" was clicked: ask the analysis about this question. */
-  readonly analyse = output<GuideQuestion>();
 
   protected readonly ui = inject(DiscussionUiState);
   protected readonly images = inject(BrokenImages);
   protected readonly initials = initialsOf;
+  protected readonly duration = durationLabel;
+
   /** Portrait URL by participant guid. */
   protected readonly portraits = computed(
     () => new Map(this.participants().map((p) => [p.guid, p.imageUrl] as const)),

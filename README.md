@@ -56,7 +56,7 @@ conversation and renders a form for each question. Your MVP screens go on top of
    3. test-run it
    4. propose screens
    5. build them
-6. **Run:** `npm start`, then open http://localhost:4200, sign in with your LeanScope account
+6. **Run:** `npm start`, then open http://localhost:4201, sign in with your LeanScope account
    and click **Start session**. Saving `.env`
    while it runs restarts the dev server with the new values.
 
@@ -76,6 +76,9 @@ src/app/leanscope/             the LeanScope client: keep it generic
   agent-server.types.ts          request/response and frame types of the Agent Server
   sse-parser.ts                  reads the SSE event stream
   answer-fields.ts               turns a question's JSON Schema into form fields
+  binding/session-binding.ts     binds screens two-way to the session (areas, slots)
+  ui/area.directive.ts           [lsArea]: a tab or button that stands for a choreo
+  ui/sync-notice.ts              <ls-sync-notice>: says when the session did not follow
   ui/transcript.ts               <ls-transcript>: the conversation
   ui/pending-step-form.ts        <ls-pending-step-form>: the form for the open question
 src/app/pages/                 home and session pages
@@ -99,20 +102,79 @@ export class OnboardingPage {
 }
 ```
 
+### Screens that follow the session
+
+When a screen stands for a part of the session (a tab for a task of a hub choreo, a picked item
+for one of its answers), don't answer the session from the control. Declare the binding once and
+let it keep both sides together:
+
+```ts
+providers: [
+  provideSessionBinding({
+    areas: { browse: 'pick-recording', analysis: 'ask-recording' },   // area → choreo ref
+    slots: { recording: { key: 'selectedRecording', askedIn: 'browse' } },
+  }),
+]
+```
+
+```html
+<button lsArea="analysis">Analysis</button>
+<ls-sync-notice />
+```
+
+```ts
+binding.screenArea();                     // the area to show
+binding.slot('recording').value();        // what the session holds
+binding.slot('recording').set(guid);      // takes the session there and hands it over
+```
+
+The session is the single source of truth: a move made in another channel (the support widget)
+moves the screen too, and a click the session does not follow is reported, never dropped.
+How it works and what the choreos must offer: [docs/session-binding.md](docs/session-binding.md).
+
 `session.onFrame(frame => …)` passes on every SSE frame, including the ones the service doesn't
 handle (`inventory`, `tool_activity`, `tts_audio`, …). The full API is in the
 [Agent Server docs](https://dev.api.agents.leanscope.ai/api/v1/docs).
 
 ## Open the app from LeanScope Classic
 
+### As a Custom Agentic Session App
+
+LeanScope classic installs an app as an **app resource** in a repository (entry choreo, session
+arguments such as `sessionScope = account` for one session per user) and shows one tile per app
+resource. A click launches the session on the agent server and opens the app's theme's `uiBaseUrl` with
+the app's address: `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The
+contract for classic is in
+[docs/apps-contract.md](docs/apps-contract.md), and hosting under one customer domain is in
+[docs/hosting-apps.md](docs/hosting-apps.md).
+
+What the app does with it (`src/app/leanscope/app-address.ts`, `leanscope-launch.service.ts`,
+`app-launcher.service.ts`):
+
+- It takes `sessionToken` out of the address bar before the first navigation. The token stays in
+  this tab's sessionStorage, bound to `repo/app`, so a reload still works.
+- It probes `GET …/config` of that session (repository, choreo, `app: { _guid, title }`). A token
+  whose session is gone (`404`/`410`) is forgotten and the app is launched again.
+- Without a token, the address launches the app for the signed-in user
+  (`POST /api/v1/apps/<app ref>/launch`, `overrides.choreo` from `choreo=`); with
+  `sessionScope = account` that resumes the user's own session. `resetSession=1` starts over.
+- It follows the session's `choreo` events (the hub's tasks) and `theme` events, and reads the
+  repository only through the session's routes. See [docs/apps-contract.md](docs/apps-contract.md).
+
+Opened directly, a deployed app (built without `LEANSCOPE_CHOREO_SCENARIO_GUID` and
+`LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists every app resource the user reaches,
+and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
+
+### Through the `run-choreo` plugin
+
 The agent server's `run-choreo` plugin can open this app instead of its own UI:
 
-1. In LeanScope, set the theme's `uiBaseUrl` parameter to `http://localhost:4200/`.
+1. In LeanScope, set the theme's `uiBaseUrl` parameter to `http://localhost:4201/`.
 2. Run `npm start`.
 3. Run the choreo from LeanScope Classic.
 
-The plugin creates the session itself and opens
-`http://localhost:4200/?sessionToken=<token>&theme=…&themeMode=follow`. The discussion page then
+The plugin creates the session itself and opens `http://localhost:4201/?sessionToken=<token>`.
+The discussion page then
 calls `session.attach(token)` instead of `start()` and opens the session's start gate. Attaching
 needs no login and no choreo guid: the session token authorizes every session route.
 The agent server must be the one in `environment.leanscope.agentServerUrl`; any other server
@@ -122,21 +184,21 @@ answers "does not know this session".
 
 The session's chat (the choreo's director, e.g. "Thomas") shows in the agent server's support
 widget: a small window over the app that can be collapsed, dragged and resized. It loads from
-`environment.leanscope.agentUiUrl`; leave that empty for no widget. It takes the theme LeanScope
-opened the app with (`?theme=`), and while the session asks for an input, the minimized widget
+`environment.leanscope.agentUiUrl`; leave that empty for no widget. It wears the session's theme,
+and while the session asks for an input, the parked widget (minimized, or with its quick message)
 sits next to the place where it is answered. What the agent server still has to add for the widget
 is in [docs/agent-server-widget-plan.md](docs/agent-server-widget-plan.md).
 
-When the session asks for an input the app has a place for, the app goes there and highlights it.
+When the session asks for an input the app has a place for, the app highlights it.
 The input is recognised by its key, the facet's `key` or the override on its relationship (see
 `features/discussion/model/slots.ts`). Not by facet guid: one facet can back several inputs.
 
 | Input (facet key) | Place in the app |
 |---|---|
-| Angebot (`brief`) | Studie › "Angebot ablegen" |
-| Skript (`document`) | Studie › Leitfaden |
-| Screener (`screener`) | Studie › Screener |
-| Stimuli (`stimuli`) | Studie › Stimuli |
+| Angebot (`brief`) | The question form (or the widget) |
+| Skript (`document`) | Timeline › drop on the guide rows or the axis |
+| Screener (`screener`) | Timeline › drop on a participant's track |
+| Stimuli (`stimuli`) | Timeline › drop on the stimuli track |
 | Moderatorin (`moderator`) | Timeline › ▾ on the moderator's head |
 | Teilnehmende (`participants`) | Timeline › ▾ on "Teilnehmende", then "Übernehmen" |
 
@@ -154,15 +216,40 @@ button on the timeline ("Diskussion starten") creates the session itself:
 
 The participants are whoever speaks in the session. Names and portraits come from the session's
 `actors` frame (`LeanScopeSessionService.actors()`), and the first speaker is the moderator.
-`APP_INGEST_CHOREO_GUID` and `APP_STUDY_QUERY_GUID` are only needed for the study: the guide in
-the sidebar, the stimuli, and reading in documents.
+Documents the session asks for are dropped on the timeline (or answered in the question form).
 
 ## Recordings from the repository
 
-A recorded discussion does not need a `.vtt`: the card **Aufzeichnung** under "Studie" (and ⋮ →
-**Aufzeichnung aus LeanScope öffnen …** on the timeline) lists the `Conversation` scenarios of
-the repository (`LEANSCOPE_REPOSITORY_ID`) and shows the one you pick (`?recording=<scenario guid>` in the URL). It is read as the signed-in user through the agent server's
-`POST /api/v1/queries` (`src/app/features/discussion/model/repository-recording.ts`):
+A recorded discussion does not need a `.vtt`: the recording switch in the middle of the top bar
+(and ⋮ → **Aufzeichnung aus LeanScope öffnen …** on the timeline) lists the **released** recordings
+and shows the one you pick (`?recording=<scenario guid>` in the URL); ✕ next to it closes it.
+
+- **Which are released:** the published query with key `released-recordings`, run with `{}` through
+  the session (`model/released-recordings.ts`). The server fills its variable from the choreo's
+  🍱 Inventory (`availableSessions`); an empty answer means nothing is released yet. In the hub, the
+  released recordings are the page's tiles until one is picked.
+- **How one is read:** with five published queries, always through a session (reads are
+  session-scoped): the one LeanScope launched the app with or, signed in, the entry choreo's
+  session the app creates on load. First the steps and the scenario, then the steps' relationships
+  and the speakers' personas, then the resources they name (`model/repository-recording.ts`).
+- **How the app finds the queries:** no guid is a setting. The entry choreo links them (a query
+  bundle counts), and the app looks them up in `GET {controllerUrl}/choreo/resources` by their
+  **key**. ❓Repository Query declares a `key` parameter; each query sets its value on its `IS`
+  edge to that type, like `targetRepository`. A `key` override on the bundle's `HAS` edge wins over
+  it, and `customId` is the last fallback. Give the five queries these keys in every repository the
+  app runs in (`RECORDING_QUERY_KEYS` in `model/recording-queries.ts`):
+
+  | Key | Query |
+  |---|---|
+  | `recording-steps` | ❓Steps of a scenario |
+  | `recording-scenario` | ❓Scenario with its resources |
+  | `recording-relationships` | ❓Relationships by owner |
+  | `recording-resources` | ❓Resources by guid |
+  | `recording-personas` | ❓Personas by guid |
+
+  A key that is missing makes the recording fail with a message that names it. Reading the key
+  from the `IS` edge needs an agent server with the fixed `readChoreoLinkedResources` (see
+  `docs/proposal-session-scoped-app-reads.md`).
 
 | What the app shows | Where it comes from |
 |---|---|
@@ -170,47 +257,29 @@ the repository (`LEANSCOPE_REPOSITORY_ID`) and shows the one you pick (`?recordi
 | Who speaks | `actorSymbolRef` (a persona guid); `title` is the name |
 | When | `duration.time` is the turn's length; a turn starts where the turns before it end. Without a length it is estimated from the text |
 | The moderator | The speaker whose Group Role `type` is `Moderator`, else the first speaker |
-| Stimuli | A resource a step `HAS` that owns a file, for as long as the steps have it |
+| Stimuli | A resource a step `HAS` or `REFERENCES` that owns a file, for as long as the steps have it; shown at its public `image_.fullSizePublicUrl` |
 | The guide | The resource the scenario attaches that `IS` an `📋 Interview Guide` (markdown in its `description`) |
-| A turn's guide question | The questions its step's topic resource lists, narrowed down by the turn's words |
+| A turn's guide question | The questions its step's topic resource (one it `HAS` or `REFERENCES` without a file) lists, narrowed down by the turn's words |
 
-Session records of the agent server (`customId` `session_…`) are not offered: they carry neither
-lengths nor persona guids. A `.vtt` (drop, import, the bundled demos) still works as before.
+A recording whose steps have several starting points is damaged (e.g. written by an earlier
+version of its source conversation): it shows an error instead of a guessed order. A `.vtt`
+(drop, import, the bundled demos) still works as before.
 
-## Player choreo: hear the discussion
+## Playing and commenting a recording
 
-Once the timeline shows a **recording read from the repository**, the red Play button opens
-**player mode**: the screen turns dark, only the Panelroom preview and the guide's sections stay,
-and the personas speak the steps with their ElevenLabs voices from the cursor on. Pause cuts the
-speech off, a click anywhere on the timeline or on a section jumps there, ✕ or Esc closes. (With
-an empty timeline the button still starts the discussion; "Diskussion neu starten" is in the ⋮
-menu.) A live discussion or a `.vtt` can't be played: their phrases are no steps of the repository.
+- **Play** (▶): the app's own session speaks each turn in its persona's voice
+  (`POST {controllerUrl}/speak`, `features/discussion/player/`). No second choreo is needed.
+- **Comment:** in the hub, each phrase on the timeline has a 🗨 button. Its comments are read when
+  it opens, and written and deleted through `…/steps/<step>/comments` on the session token
+  (`state/comment.service.ts`). They are stored in the recording's repository.
 
-The voices come from one session of a **carrier choreo** in the recording's repository, which
-needs agent server ≥ 0.160.0. Set `APP_PLAYER_CHOREO_GUID` in
-`.env` (per demo: in `demos/<name>/.env`); the voices run on the agent server's ElevenLabs key. Any choreo of that repository works whose scenario has
-a Config with `autoTransition = false`: its director says one line (one language-model call) and
-then waits, and the app never lets it go on. Attach an AI-model resource to it (e.g. `💬 Claude Sonnet 5.5`): without one, and
-without an OpenAI key, the agent server falls back to a retired Anthropic model and the session
-ends at once. Each persona of the recording needs a
-`persona → 🗣️ Voice` edge with its `voiceId`; a persona without one is silent for its turn.
-
-The app opens that session on the first Play and keeps it (`PlayerService`,
-`src/app/features/discussion/player/`). For each step it asks the agent server to speak it
-(`POST …/speak` with the step guid, `LeanScopeSessionService.speak()`): the server reads the text
-and the voice from the repository, writes nothing, and streams the audio as `tts_audio` frames.
-
-- **Ahead.** The step to be heard is asked for with `replace`, the one after it with `queue`, so it
-  is ready when the listener gets there. No further ahead.
-- **Jumps** cost only the synthesis of the target's first sentence: the target replaces what was
-  asked before, in the same session. A step heard once plays from memory.
-- **Close** drops what was asked (`DELETE …/speak`); the session stays for the next Play.
+The "Analyse" tab removed in 0.16.0 has not come back.
 
 ## Scripts
 
 | Command | What it does |
 |---|---|
-| `npm start` | Dev server on http://localhost:4200 |
+| `npm start` | Dev server on http://localhost:4201 |
 | `npm test -- --watch=false` | Unit tests (Vitest) |
 | `npm run build` | Production build into `dist/` |
 | `npm run check:token` | Asks LeanScope whether your coding agent's token in `.env` is accepted and which repository it opens (never prints it) |
@@ -229,9 +298,11 @@ Someone who is not a member of the repository gets no session.
 What is compiled into the JavaScript the browser loads (repository id, choreo guids, the login's
 URL and anon key) is public by nature, so the app can be deployed as a static site.
 
-- **Netlify:** `netlify.toml` has the build, the routing and the exemptions for Netlify's secrets
-  scan. Set the names from the first part of `.env.example` as environment variables of the site.
-  Never set a token or an LLM key there.
+- **Netlify:** `netlify.toml` has the build and the exemptions for Netlify's secrets scan. The
+  build lays the app out in `dist/site` with its `_redirects`: at `/` for a (sub)domain of its
+  own, or under `/<APP_BASE_PATH>/` when several apps share one domain (docs/hosting-apps.md). Only LeanScope may frame the app
+  (`frame-ancestors`). Set the names from the first part of `.env.example` as environment
+  variables of the site. Never set a token or an LLM key there.
 - Every signed-in member of the repository spends the agent server's keys, not their own.
 - A URL with `?sessionToken=…` opens without a login: that token alone authorizes its session.
 

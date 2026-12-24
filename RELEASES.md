@@ -1,5 +1,443 @@
 # Release notes
 
+## 0.24.0 — 2026-12-24
+
+The app gets ready to live in a repository of several apps, each on its own subdomain.
+
+- **One subdomain per app.** `npm run build` now builds for `/` and lays the app out in
+  `dist/site`. The path layout (`/<name>/`, several apps behind one proxying domain) is still
+  there, behind the new setting `APP_BASE_PATH`. `APP_NAME` no longer decides the path; it is
+  only the name of the app resources the app runs. `netlify.toml` sets
+  `APP_BASE_PATH = "group-discussion"`, so the site deployed today does not move.
+  `docs/hosting-apps.md` is rewritten for subdomains (SPA fallback, frame header, login redirect
+  URLs, S3 + CloudFront next to Netlify).
+- **Its own dev port: 4201** (`angular.json`), so it runs next to the quickstart template (4200)
+  and the data dashboard (4202). A theme whose `uiBaseUrl` says `http://localhost:4200/` has to
+  be changed.
+- **Its own name.** The package and the Angular project are called
+  `angular-example-session-timeline` instead of `leanscope-agent-kit-angular-quickstart`; the
+  build output is `dist/angular-example-session-timeline/`.
+- **Brand packs from outside.** `.gitignore` ignores every folder under `public/brands/` but
+  `default` and `centigrade`, so a customer's brand kit can be linked in from its own repository
+  without showing up as a change here. The `mindline` pack stays until that repository holds it.
+
+## 0.23.6 — 2026-12-23
+
+- Fix: "Zum nächsten Kommentar" skipped a comment at the cursor, so a comment at 0:00 could not
+  be reached with the cursor at the start. A commented phrase that starts at the cursor now counts
+  as the next one, unless the button just landed on it.
+
+## 0.23.5 — 2026-12-23
+
+- Fix: the Analyse tab's card could keep saying "Die Aufnahme wird gelesen …" while the support
+  widget already showed the answer. The card looked for the answer from the step count at the
+  moment the question went in. When the session had just moved into the analysis, the server
+  took the abandoned prompt out of the record only after that (its `DELETE` frame came late).
+  Every later step then moved up one place, and the answer sat just before where the card looked.
+  The card now remembers which steps were there (by guid) instead of how many, so a step leaving
+  the record no longer hides the answer (`answerAfter`, `AnalysisState`).
+
+## 0.23.4 — 2026-12-23
+
+Aligned with agent server 0.216.0.
+
+- Fix: a file the session kept is offered again instead of being dropped. Since agent server
+  0.215.0 a step whose Inventory slot says `default = {{keptInput}}` is asked in every run,
+  pre-filled with the kept file's URL (the deck upload in repository 2449). The generic form
+  (`ls-pending-step-form`) emptied every file field, so the kept file could not be kept and a
+  required field blocked sending. It now starts with the kept file, shows its name
+  ("Kept: praesentation.pptx"), and sends the URL unchanged unless another file is picked.
+- `fileNameFromUrl` (`answer-fields.ts`) reads a stored file's name from its URL, by the
+  server's `<id>-<name>` rule. A file kept before 0.215.0 shows its id.
+- Checked, no change needed: forms pre-filled from an authored facet `default` (0.215.0) arrive
+  as `prefill`, which the app already reads. A need's form now belongs to the need (authoring
+  convention of 2026-12-23) and arrives as the option's `inputSchema`, answered as `needInput`,
+  which the session binding already handles (0.23.3). The app only ever submits JSON objects, so
+  the `400 not-a-json-object` refusal (0.214.0) never applies. The removed facet keyword
+  `askAgain` was never read by the app.
+
+## 0.23.3 — 2026-12-22
+
+- Fix: the Analyse tab could stay on "Aufnahme durchsuchen …" while the session had already
+  answered. A question sent with the form of the task's option ("Frage stellen") was sent a
+  second time when the task then asked for its next question, and the tab waited for the answer
+  to that copy. The session binding now resends a value only when it went along with an option
+  that names no form (agent servers older than 0.211.0).
+
+## 0.23.2 — 2026-12-22
+
+- Fix: the Analyse tab's thinking card showed raw tool names ("query_graphql …"). It now says
+  what happens in German ("Aufnahme durchsuchen", "Datenstruktur prüfen", …). A tool that is
+  not known shows its own title if it has one, else "Die Aufnahme wird gelesen"
+  (`activityLabel`).
+- Fix: the Analyse tab now follows the latest turn. A new question and then its answer scroll to
+  their top, so a long answer reads from its beginning. A history opened with the tab or after a
+  reload lands at its end.
+
+## 0.23.1 — 2026-12-22
+
+- Fix: the header LED said "Demo" in the hub as soon as a recording was on the page, though a
+  live session runs behind it. "Demo" now only means a recording that no live session
+  stands behind (a file demo, an imported file, `?recording=`). In the hub, and in a session
+  LeanScope launched, the LED shows what the session does ("Arbeitet …", "Bereit", "Fehler"),
+  with the recording on the page or not (`statusStateOf`).
+
+## 0.23.0 — 2026-12-22
+
+The "Analyse" tab now works like the "Fragen" tab of the mindline data dashboard.
+
+- Layout: one centred reading column. A welcome screen ("Was möchtest du über die Aufnahme
+  herausfinden?") shows while nothing is asked, with example questions. Each answer is a card.
+  While the session works on a question, a card shows what it is doing and the seconds that have
+  passed. The field sits at the bottom: one line that grows, the characters left, a send button.
+- "Verlauf leeren" hides the answers shown, and "Verlauf wiederherstellen" brings them back until
+  the next answer comes. The session is not touched. The hidden answers are
+  kept per session in localStorage.
+- The history is read from the session's steps (`analysisExchanges`), not kept on the page: every
+  window shows the same answers, a reload keeps them, and going back to a recording shows its
+  questions again.
+- "Beispielfragen": the example questions are the `examples` of the field the task asks for
+  (JSON Schema, a parameter of the 🧩 Facet type from agent server 0.213.0). Set them on the
+  question step's Message facet. Without them the welcome shows no cards.
+
+## 0.22.2 — 2026-12-22
+
+- The agent server renamed the header that names the question an answer is for, before its
+  release: `X-Submission-Step` (was `X-Expect-Step`). The app sends the new name, and the option
+  of `submit()` follows it: `submit(answer, { submissionStep })` (was `expectStep`). Same value,
+  same 409 `step-changed` refusal.
+- Fix: a question could not be asked in the "Analyse" tab ("Fragen" stayed disabled), and the tab
+  could not be left by answering. The analysis asks "Frage stellen" or "Zurück zur Übersicht" as
+  a choice whose options carried no form; 0.22.0 assumed they did. Agent server 0.211.0 now
+  sends each option's form (its need's facet), and the binding reads that. For older servers a
+  slot (`legacyTitle`) and the binding (`leaveLegacyTitle`) may state how those options are
+  titled; deprecated from the start.
+- The task's invitation ("Stell gerne eine Frage …") is no longer taken for the answer when the
+  question goes in in two steps (`SlotBinding.handing`).
+- Fix: the "Analyse" tab kept showing "Die Aufnahme wird gelesen …" although the session had
+  answered. The session lists the question it waits on as a human step, also the one it asks
+  after the answer, and the tab took that for a newer hand-in and looked for the answer behind
+  it. An answer is now the first thing the session says after the question went in, up to the
+  next question.
+- An address opens the choreo it names, also when the session is resumed elsewhere: pasting
+  `…&choreo=main` while the session runs the analysis used to snap back to the analysis. The
+  session service keeps what the address asked (`addressChoreo`), and the session binding moves
+  the session there once, as for a click.
+
+## 0.22.1 — 2026-12-22
+
+Aligned with the move route as agent server 0.211.0 builds it.
+
+- An answer the server refuses because another question is pending by now (409 `step-changed`)
+  is no failure any more: `submit()` reads what the session asks now and reports no error, and
+  the binding goes on from there instead of showing "did not follow".
+- A way the hub shows as closed is reported at once, without asking the server to move: the
+  0.211.0 route gives no reason, the session would only come back to the hub's question.
+- Docs: the move route takes the request and says nothing else (`202`); the `choreo` event tells.
+
+## 0.22.0 — 2026-12-22
+
+**One session binding for every app.**
+
+- New in the generic part of the template (`src/app/leanscope/binding/`):
+  `LeanScopeSessionBinding`, declared per app with `provideSessionBinding({ areas, slots })`. An
+  **area** of the screen stands for a choreo, a **slot** for a field key. The session is the
+  single source of truth: the screen shows `screenArea()` and `slot(id).value()`, a control names
+  a destination (`area(id).enter()`, `slot(id).set(value)`), and the binding gets the session
+  there. One destination at a time, never dropped silently (`sync()`, `stuck()`, `retry()`).
+  Guide: `docs/session-binding.md`.
+- UI pieces: `[lsArea]` (a tab or button bound to an area) and `<ls-sync-notice>`.
+- `LeanScopeSessionService`: `values()` (what the session holds, from the new `answers` event),
+  `moveTo(ref)` (the server's move route), `submit(answer, { expectStep })`.
+- No more guessing from titles: the hub's options name their choreo (`x-choreo`) and what is
+  missing (`x-disabledBy`), agent server 0.210.0. Against an older server an area may still state
+  a deprecated `legacyTitle`.
+- The recordings page runs on the binding throughout; `HubViewState`, `hub-choice.ts` and the
+  page's own session effects are gone. What changed for the user:
+  - The player opens and closes with the session: "Abspielen" in the support widget opens it,
+    leaving the play task closes it.
+  - "×" on a recording asks the session for another one (the browse task) instead of hiding the
+    recording locally, so page, widget and URL agree.
+  - The "Analyse" tab is closed, with the reason as its tooltip, while the session offers no way
+    there (no recording picked yet).
+  - Documents and the cast of an own discussion are handed over through the same binding.
+
+## 0.21.0 — 2026-12-22
+
+**Screen and session stay in step.**
+
+- A click that implies a task (the tabs "Diskussion" / "Analyse", ▶, a recording tile, "×") names
+  one destination for the session; the last click wins. The session is walked there one answer at
+  a time, and waits while the session works, without a time limit.
+- While the session is on its way, the tab points to the destination, the status says
+  "Wechselt …", and the tiles and the analysis form take no input.
+- When the session does not follow (it asks something that offers no way there, or refuses an
+  answer), the screen goes back to where the session is and a banner says so, with
+  "Nochmal versuchen". Before, the move was dropped after 45 s with a console line only, and the
+  screen stayed on a task the session was not in.
+- The tab follows the session both ways now, also when an answer in the support widget moved it.
+- When the session asks for a recording (the browse task, also entered from the support widget),
+  the page shows the recordings to pick from instead of the one picked before; the recording the
+  session then takes is the one shown. Closing a recording while the session already asks for
+  one no longer reports a failed move.
+- The "Analyse" tab shows its question form whenever the session is in the analysis, whatever
+  the page knows about the recording.
+- The status says "Arbeitet …" only while the session works, no longer while it waits for the user.
+- A launch from the page names the choreo the session runs now, not the one the page was opened with.
+- `docs/apps-contract.md` §5: every question a task asks carries `back`. 🔎 Aufnahme befragen
+  (repository 2449) now offers "Frage stellen" or "Zurück zur Übersicht" from its first question
+  on, so the analysis can be left before anything was asked.
+
+## 0.20.4 — 2026-12-21
+
+**The app brings its Config (agent server 0.209.0).**
+
+- Session behaviour (`autoStart`, `autoTransition`, …) comes from the app resource's own Config (an
+  app →REFERENCES→ Config edge) instead of the entry choreo's. A hub app's choreos attach no
+  Config: in the app's session they run under the app's. `docs/apps-contract.md` says so. No code
+  change.
+
+## 0.20.3 — 2026-12-21
+
+**`supportMode` shows the support widget again.**
+
+- `agentUiUrl` names the agent server's UI again (`https://dev.agents.leanscope.ai`). It was emptied
+  in 0.18.1 to switch the widget off, so no `supportMode` could bring it back.
+- `off` (or no `supportMode`) never shows the widget: the page answers every question itself, as
+  since 0.18.1. The rule from before 0.18.1 (show the widget while the session asks something the
+  page has no place for) is gone.
+
+## 0.20.2 — 2026-12-21
+
+**The app brings its theme (agent server 0.208.0).**
+
+- The app's page is the `uiBaseUrl` of the app resource's own theme (an app →REFERENCES→ Theme edge)
+  instead of each choreo's theme. A hub app's choreos attach no theme: in the app's session they
+  wear the app's. `docs/apps-contract.md`, `docs/hosting-apps.md`, `AGENTS.md` and the README say so.
+
+## 0.20.1 — 2026-12-21
+
+**An app resource can name its `supportMode`.**
+
+- Agent server 0.207.0 reads `supportMode` from the 🧩 Custom Agentic Session App resource and
+  puts it on the address it opens the app at, so a launch from LeanScope classic carries it. The
+  app keeps that value. Only a `supportMode` on the page's own address replaces it.
+- `docs/apps-contract.md`: the parameter in the app resource table and where the mode comes from
+  (page, then the app resource, then `off`).
+
+## 0.20.0 — 2026-12-21
+
+**`&supportMode=` keeps the support widget on the page for the whole session.**
+
+- **A new address parameter, `supportMode=off|reactive|proactive|dev`.** `off` (also when absent)
+  is the enduser's view, unchanged: the widget only appears while the session asks something the
+  page has no place for. Any other mode keeps one widget for the whole session. It is no longer
+  hidden while the page answers the hub, the player runs or a recording shows, so its chat can be
+  read next to the screen and the URL's `choreo=`.
+- **The widget gets the same name on its URL** (`…&supportMode=reactive`), plus `hostSlots` for the
+  fields the page answers itself (hub choice, recording, back). For those it points to the page
+  instead of offering a second form. `reactive` (no quick messages) and `proactive` need agent
+  server 0.206.0; an older widget ignores both parameters and shows every form.
+- **The mode stays on the address**: through the launch (whose address names none), the restart,
+  the login and the app list (`/apps?supportMode=…`).
+
+## 0.19.3 — 2026-12-17
+
+**A session that is over says so.**
+
+- When the hub's session ends (e.g. at its fixed expiry) or loses its connection, a banner says
+  so and offers "Sitzung neu starten". Before, the page showed nothing, and the next recording
+  picked timed out with "Die Aufnahmeauswahl hat nicht geantwortet".
+- A recording picked while the session is still at work (e.g. answering in the Analyse tab) keeps
+  waiting instead of timing out after 45 s.
+- A real timeout now says "Die Sitzung hat die gewählte Aufnahme nicht übernommen" and logs the
+  task that runs and what it asks (`[hub] the pick of … found no way to browse`).
+
+## 0.19.1 — 2026-12-17
+
+**A second question in the Analyse tab gets its answer.**
+
+- **The question goes in with the option.** After an answer the session offers "Frage stellen"
+  or "Zurück zur Übersicht" as options without their own form; the app now sends the question
+  together with the option (`{ selectedNeed, needInput: { message } }`) and, should the session
+  still ask for the text alone, sends it there again.
+- **Workaround: the question names the recording.** The task's answering step does not see the
+  `selectedRecording` answered in the 📂 task, so the app appends `(selectedRecording: <guid>)`
+  to each question (`withRecording` in `state/analysis.ts`; the tab shows the question as typed).
+  To be removed once the agent server shows a task the answers of earlier tasks in the session.
+- While the analysis runs, the console logs what the session asks (`[analysis] the session
+  asks …`), marked whether the tab understood it.
+- In repository 2449, the answering step's prompt now carries tested `uxmData` queries and a
+  retry rule (not part of this build).
+
+## 0.19.0 — 2026-12-17
+
+**The Analyse tab asks questions about the recording picked** and shows qualitative answers.
+
+- **A fourth hub task.** The tab is the control of the hub's new task "🔎 Aufnahme befragen"
+  (choreo `ask-recording` in repository 2449): with a recording picked, the session enters it in
+  the background; back on "Diskussion" it returns to the hub. Without a recording the tab says to
+  pick one first.
+- **Qualitative answers.** The choreo answers from the recording itself, through the
+  repository's own LeanScope MCP server: themes, agreement and disagreement, verbatim quotes with
+  the speaker's name. No numbers, no charts. Answers render as Markdown.
+- **The task's loop.** After each answer the session asks "Frage stellen" or "Zurück zur
+  Übersicht", each option with its own form; the app answers it as
+  `{ selectedNeed, needInput }` (`questionAskOf`, `backAnswerOf` in `model/hub-choice.ts`).
+- The questions and answers are kept in the page (`AnalysisState`) and cleared when another
+  recording is picked; a reload starts with an empty list.
+
+## 0.18.0 — 2026-12-17
+
+**Comments get their own row** on the timeline, instead of a 🗨 button on each phrase.
+
+- **Kommentare row**, topmost and pinned like the guide and stimuli rows. Each commented phrase
+  shows as a white pill (🗨 and the number of comments) at the start of its step; hovering a pill
+  shows the comments, a click opens them to read, write and delete.
+- **Commenting by clicking the row.** Over the empty row a short line in the track heads' colour
+  snaps to the start of the phrase under the mouse; resting there says what a click does. A click
+  opens that phrase's comments with the text field focused. The phrases themselves carry no
+  comment button any more.
+- **"Zum nächsten Kommentar"**, right of ▶: the cursor jumps to the next commented phrase after
+  the time selected (also while playing); off after the last one.
+- **One read per recording.** A recording's comments are read together when it is shown, through
+  the agent server's new `GET {controllerUrl}/recordings/<scenario>/comments` (0.203.0)
+  (`LeanScopeSessionService.listRecordingComments`), instead of one read per phrase.
+
+## 0.17.0 — 2026-12-16
+
+The recordings app as **one hub session per user**, on the agent server's apps contract 0.200.0
+(`docs/apps-contract.md`). Breaking for anyone who links to the old app paths.
+
+- **New app address.** `?repo=<id>&app=<app ref>&choreo=<running choreo ref>` replaces the path
+  `/<repositoryId>/<appGuid>` (old paths fall back to `/`). A ref is a `customId` or a `_guid`.
+  `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows the scheme.
+  `sessionToken` leaves the address bar at once and stays in the tab's sessionStorage, bound to
+  `repo/app`.
+- **Launch and resume.** The address without a token launches the app for the signed-in user
+  (`POST /api/v1/apps/:appRef/launch`, `overrides.choreo` from `choreo=`); an app with
+  `sessionScope = account` brings back the same session every time. A token whose session is gone
+  (`404`/`410` on `/config`) is forgotten and the app launched again. `resetSession=1` starts
+  over. Launch errors (`unknown-app`, `not-offered-by-entry`, `ambiguous-ref`,
+  `api-keys-required`) are shown as such. `/apps` lists every app the login reaches
+  (`GET /apps?name=` answers 400 now).
+- **The hub.** The session's `choreo` events say which task runs (pick, play, comment, or the hub
+  itself); the page follows them and keeps `choreo=` in step. The app's controls answer the hub
+  in the background: picking a recording, ▶ and commenting move the session to that task.
+  Without a recording, the page shows the released recordings as tiles; a recording shown is the
+  page, whatever task runs.
+- **Released recordings** come from the published query `released-recordings` instead of the
+  `inventory` event.
+- **Playback is back** (▶): the app's own session speaks each turn in its persona's voice
+  (`POST {controllerUrl}/speak`). No player choreo, no `/handoff`: `startSibling()` is gone.
+- **Comments.** Each phrase on the timeline has a 🗨 button: read, write (1–4000 characters) and
+  delete comments through `…/steps/<step>/comments`, stored in the recording's repository. Not
+  allowed to write: "Melde dich an, um zu kommentieren."
+- **Theme from the session**, not the URL: `GET …/theme` and `theme` events, also for the
+  support widget. The `theme` / `themeMode` parameters are gone.
+- **Support widget:** with a quick message (`hint`) it stays at its anchor like when minimized.
+- **Stale session reads** are retried twice; then a banner offers to restart the session.
+
+## 0.16.0 — 2026-12-13
+
+- **Session-scoped reads, no query guids in `.env`.** The app reads the repository only through a
+  session: the one LeanScope launched it with or, signed in, the entry choreo's session it creates
+  on load (`LeanScopeLaunch.adopt()`). It finds the five recording queries by their **key** in
+  `GET {controllerUrl}/choreo/resources` (`recording-steps`, `recording-scenario`,
+  `recording-relationships`, `recording-resources`, `recording-personas`), a parameter
+  ❓Repository Query declares and each query sets on its `IS` edge. Needs the agent server's fix that
+  reads keys from `IS` edges. The Bearer route `/api/v1/queries/<guid>?repositoryId=` and
+  `LeanScopeSessionService.runQuery()` are gone. Proposal for the agent server:
+  `docs/proposal-session-scoped-app-reads.md`.
+- **Fewer settings.** `APP_RECORDING_*_QUERY_GUID`, `APP_STUDY_QUERY_GUID`,
+  `APP_INGEST_CHOREO_GUID`, `APP_PLAYER_CHOREO_GUID` and `APP_ANALYSIS_CHOREO_GUID` are removed.
+  A deployment needs only the login values (and `APP_NAME`, `APP_BRAND`).
+- **One view.** The entry choreo is the discussion: the "Studie" and "Analyse" tabs, reading in
+  documents (ingest) and playing recordings in the personas' voices (player) are removed. Player
+  and analysis come back as handoff sessions. The recording switch now sits in the middle of the
+  top bar, with ✕ to close the recording. Documents the session asks for are dropped on the timeline.
+
+## 0.15.0 — 2026-12-13
+
+- **The agent server's apps contract (0.191.0).** Opened by LeanScope, the app runs everything on
+  its session token. Side sessions (player, analysis, ingest) start through
+  `POST {controllerUrl}/handoff`. Reads run **published queries only**
+  (`POST {controllerUrl}/queries/<guid>` with `{ variables }`); signed in, the same queries run with
+  the login as Bearer. The app sends no GraphQL documents of its own any more.
+- **Released recordings.** The recordings to pick are the ones the entry choreo's 🍱 Inventory
+  releases (`availableSessions`), sent in the session's first `inventory` event, titled by its
+  schema. Nothing released shows "Es wurden noch keine Aufzeichnungen freigegeben."
+  Signed in, the entry choreo's session is created with the page but not started (`prepare`), so
+  the list is there even with a `?recording=` link; starting the discussion opens that session's
+  gate instead of creating a second one.
+- **Faster recordings.** A recording is read with the five queries of `🗂️ Recorded session
+  queries` in three waves (steps + scenario; relationships + personas; resources) instead of
+  nested reads. Stimuli show at their public image URL, without the private file route.
+- **Damaged recordings.** Steps with several starting points show an error instead of a guessed
+  order.
+
+## 0.14.0 — 2026-12-10
+
+- **Custom Agentic Session Apps.** The app can be installed in a repository as an app resource and
+  opened from LeanScope classic's home screen: classic starts the session and opens
+  `<uiBaseUrl><name>/<repositoryId>/<_guid>?sessionToken=…`. The token leaves the address bar
+  right away (`LeanScopeLaunch`), the session's `/config` names repository and choreo, and without
+  a login the repository is read through the session's own routes. Contract for classic:
+  `docs/apps-contract.md`. Needs the agent server's apps routes
+  (`tasks/todo-custom-agentic-session-apps.md` there).
+- **App picker.** Opened directly, a deployed app asks for a login and lists the app resources
+  named `APP_NAME` in every repository the user reaches (`/apps`); `/<repositoryId>/<_guid>`
+  launches one. With `LEANSCOPE_CHOREO_SCENARIO_GUID` or `LEANSCOPE_REPOSITORY_ID` set, `/` opens
+  the discussion as before.
+- **One path per app.** `npm run build` builds for `/<APP_NAME>/` (default `group-discussion`) into
+  `dist/site/`, with its `_redirects`, so several apps share one customer domain
+  (`docs/hosting-apps.md`). Only LeanScope may frame the app (`frame-ancestors`).
+
+## 0.13.0 — 2026-12-06
+
+- **Sections not visited take no time.** Guide sections the discussion has not reached are no
+  longer laid out with their planned minutes: the Leitfaden track shows them as letters only,
+  right after the last reached section, so what really happened gets the whole width. The
+  timeline shows real lengths (`m:ss`) for reached sections; the sidebar's sections show no time
+  at all; the player strip shows only reached ones. This also holds before the discussion.
+- **"Zum Anfang".** A quiet icon button left of Play moves the cursor back to 0:00 (also while
+  playing) and scrolls there.
+- **Time markers.** A click in the time axis sets a marker (handle + line); Shift+click adds
+  another one, and `M` while hovering the timeline adds one where the cursor line is. The cursor
+  snaps to markers nearby, a new marker snaps to the cursor, a click on a handle jumps there, and
+  its × (or Delete on the focused handle) removes it. Hovering the axis shows a ghost handle, and
+  resting there explains what a click does. A click in the axis no longer moves the cursor.
+
+## 0.12.0 — 2026-12-04
+
+- **The recording picker offers only session records.** It lists scenarios whose `customId`
+  starts with `session_`: the new `type: Session` records (leanscope-agent-server 0.179.0 on) and
+  legacy `Conversation` ones. A plain generated conversation is no longer offered; the agent
+  server's *Convert to session* plugin turns it into a session record. `?recording=<guid>` is
+  unchanged.
+- **Steps that `REFERENCES` a resource show it.** A step's stimulus image and topic count when
+  the step links them with `REFERENCES` as well as `HAS`, as converted sessions do.
+
+## 0.11.1 — 2026-11-26
+
+- **Recordings skip the agent server's JSON envelopes.** A step whose `line` is an envelope
+  (`{"kind":"review",…}`, `{"kind":"handoff",…}`) is no spoken turn but keeps its time on the
+  clock. A review that carries a `note` reads as that note (`model/step-line.ts`, as the server's
+  `spokenTextOfLine`). Live sessions use the same rule.
+- **A stand-in moderator shows their own role.** When no speaker of a repository recording has
+  the Group Role `Moderator`, the first speaker still takes the top track, but the badge shows the
+  persona's primary role (`primaryRole_.role`) instead of "Moderator", e.g. a CUA session's tester.
+
+## 0.11.0 — 2026-11-24
+
+- **Session records are recordings.** The recording picker now lists every `Conversation`
+  scenario, the agent server's session records (`customId: session_<token>`) included. Since
+  leanscope-agent-server 0.172.0 they carry persona guids and step lengths when the choreo's
+  repository is the session repository, so the timeline shows them like a recorded discussion.
+- **Centigrade brand pack** (`APP_BRAND=centigrade`, `public/brands/centigrade/`), from the
+  Centigrade web styleguide: NoiGrotesk, brand blue `#006bcd`, cool neutrals, 0.5rem corners, the
+  service colours as chart palette, a dark variant for player mode, wordmark and favicon.
+
 ## 0.10.3 — 2026-11-17
 
 - **The Wahlplakate demo opens without a login.** `npm run demo:wahlplakate` (APP_DEMO built in)

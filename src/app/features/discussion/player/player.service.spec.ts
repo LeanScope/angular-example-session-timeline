@@ -1,12 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { SpeakMode, SpeakResult, SseFrame } from '../../../leanscope/agent-server.types';
-import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
-import { APP_ENV, EMPTY_APP_ENV } from '../../app-env';
 import type { Clip, Transcript } from '../model/study.model';
 import { DiscussionUiState } from '../state/discussion-ui.state';
 import { DiscussionService } from '../state/discussion.service';
-import { PLAYER_SESSION_FACTORY, PlayerService, turnsOf } from './player.service';
+import { PlayerService, turnsOf } from './player.service';
 import { SpeechQueue } from './speech-queue';
 
 /** A phrase of a recording read from its repository: its step guid is its own guid. */
@@ -28,9 +26,9 @@ const transcriptOf = (clips: Clip[]): Transcript => ({
   duration: clips.at(-1)?.end ?? 0,
 });
 
-/** A session of the carrier choreo: it speaks the steps asked for when the test says so. */
-function fakeSession(answer: (stepGuid: string) => SpeakResult | undefined) {
-  const state = signal('idle');
+/** The app's session: it speaks the steps asked for when the test says so. */
+function fakeSession(answer: (stepGuid: string) => SpeakResult | undefined, live = true) {
+  const state = signal(live ? 'working' : 'idle');
   let listener: (frame: SseFrame) => void = () => undefined;
   const speak = vi.fn(async (stepGuid: string, options: { requestId?: string; mode?: SpeakMode }) => {
     return answer(stepGuid) ?? ({ ok: true, requestId: options.requestId! } as SpeakResult);
@@ -38,6 +36,7 @@ function fakeSession(answer: (stepGuid: string) => SpeakResult | undefined) {
   const emit = (event: string, data: unknown) => listener({ event, data });
   return {
     state,
+    session: signal<{ controllerUrl: string } | null>(live ? { controllerUrl: 'https://agents.example/api/v1/sessions/tok' } : null),
     error: signal<string | null>(null),
     endReason: signal<string | null>(null),
     start: vi.fn(async (_overrides: Record<string, unknown>) => state.set('working')),
@@ -102,12 +101,14 @@ async function settled(): Promise<void> {
 
 function setup(
   options: {
-    guid?: string;
+    /** The app's session runs (default). */
+    live?: boolean;
     clips?: Clip[];
     answer?: (stepGuid: string) => SpeakResult | undefined;
   } = {},
 ) {
-  const sessions: ReturnType<typeof fakeSession>[] = [];
+  // The app's one session, there before the player.
+  const sessions = [fakeSession(options.answer ?? (() => undefined), options.live ?? true)];
   const queue = fakeQueue();
   const transcript = signal(
     transcriptOf(options.clips ?? [clip('m1', 0, 'mod'), clip('a1', 4, 'p1'), clip('a2', 8, 'p2'), clip('m2', 12, 'mod')]),
@@ -117,24 +118,7 @@ function setup(
       PlayerService,
       DiscussionUiState,
       { provide: SpeechQueue, useValue: queue },
-      { provide: DiscussionService, useValue: { transcript } },
-      { provide: APP_ENV, useValue: { ...EMPTY_APP_ENV, playerChoreoGuid: options.guid ?? 'player-guid' } },
-      {
-        provide: LEANSCOPE_CONFIG,
-        useValue: {
-          agentServerUrl: '',
-          choreoScenarioGuid: '',
-          repositoryId: '',
-        },
-      },
-      {
-        provide: PLAYER_SESSION_FACTORY,
-        useValue: () => {
-          const session = fakeSession(options.answer ?? (() => undefined));
-          sessions.push(session);
-          return session;
-        },
-      },
+      { provide: DiscussionService, useValue: { transcript, session: sessions[0] } },
     ],
   });
   return {
@@ -147,7 +131,7 @@ function setup(
 }
 
 describe('PlayerService', () => {
-  it('opens one carrier session and asks for the step at the cursor, and the one after it', async () => {
+  it('asks the app’s session for the step at the cursor, and the one after it', async () => {
     const { player, ui, queue, sessions } = setup();
     ui.cursorTime.set(5);
     player.play();
@@ -156,7 +140,8 @@ describe('PlayerService', () => {
     await settled();
 
     const [session] = sessions;
-    expect(session.start).toHaveBeenCalledWith({ choreoScenarioGuid: 'player-guid' });
+    // The player never starts the session: it is the app's, running already.
+    expect(session.start).not.toHaveBeenCalled();
     expect(session.asked()).toEqual([
       ['a1', 'replace'],
       ['a2', 'queue'],
@@ -305,24 +290,22 @@ describe('PlayerService', () => {
     }
   });
 
-  it('says so when the recording is not in the player choreo’s repository', async () => {
+  it('says so when the recording is not in the session’s repository', async () => {
     const { player } = setup({ answer: () => ({ ok: false, status: 404, reason: 'not-found' }) });
     player.play();
     await settled();
-    expect(player.error()).toContain('Repository der Player-Choreo');
+    expect(player.error()).toContain('Repository dieser Sitzung');
     expect(player.playing()).toBe(false);
   });
 
-  it('opens a new session when the old one is gone, and asks again', async () => {
-    let gone = true;
-    const { player, sessions } = setup({
-      answer: () => (gone ? ((gone = false), { ok: false, status: 410 }) : undefined),
-    });
+  it('says the app has to be opened again when its session is gone, and opens no other', async () => {
+    const { player, sessions } = setup({ answer: () => ({ ok: false, status: 410 }) });
     player.play();
     await settled();
-    expect(sessions.length).toBe(2);
-    expect(sessions[1].asked()[0]).toEqual(['m1', 'replace']);
-    expect(player.error()).toBeNull();
+    expect(sessions.length).toBe(1);
+    expect(sessions[0].start).not.toHaveBeenCalled();
+    expect(player.error()).toContain('Öffne die App neu');
+    expect(player.playing()).toBe(false);
   });
 
   it('says why the session ended while playing', async () => {
@@ -333,22 +316,10 @@ describe('PlayerService', () => {
     sessions[0].error.set('no credits');
     sessions[0].state.set('ended');
     await settled();
-    expect(player.error()).toBe('Die Player-Choreo ist beendet (error: no credits).');
+    expect(player.error()).toBe('Die Sitzung der App ist beendet (error: no credits).');
   });
 
-  it('opens a new session on the next play when the old one has ended', async () => {
-    const { player, sessions } = setup();
-    player.play();
-    await settled();
-    player.pause();
-    sessions[0].state.set('ended');
-    await settled();
-    player.play();
-    await settled();
-    expect(sessions.length).toBe(2);
-  });
-
-  it('closing drops what was asked for and keeps the session for the next play', async () => {
+  it('closing drops what was asked for and leaves the session running', async () => {
     const { player, sessions } = setup();
     player.play();
     await settled();
@@ -365,19 +336,19 @@ describe('PlayerService', () => {
     expect(session.asked().filter(([step]) => step === 'm1').length).toBe(2);
   });
 
-  it('says what is missing and does not play without it', () => {
-    const { player, sessions } = setup({ guid: '' });
-    expect(player.missing()).toEqual(['APP_PLAYER_CHOREO_GUID in .env']);
+  it('does not play without the app’s running session', () => {
+    const { player, sessions } = setup({ live: false });
+    expect(player.missing()).toEqual(['eine laufende Sitzung der App']);
     player.play();
     expect(player.open()).toBe(false);
-    expect(sessions.length).toBe(0);
+    expect(sessions[0].speak).not.toHaveBeenCalled();
   });
 
   it('plays only a recording read from its repository', () => {
     const { player, sessions } = setup({ clips: [{ ...clip('m1', 0, 'mod'), stepGuid: undefined }] });
     expect(player.missing()).toEqual(['eine Aufnahme aus dem Repository']);
     player.play();
-    expect(sessions.length).toBe(0);
+    expect(sessions[0].speak).not.toHaveBeenCalled();
   });
 });
 

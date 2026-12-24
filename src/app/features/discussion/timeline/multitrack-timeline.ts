@@ -25,9 +25,10 @@ import { DsButton, DsIcon, iconSvg, inkOn } from '../../../design-system';
 import type { PlacedBlock } from '../model/arrangement';
 import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
+import type { StepComment } from '../../../leanscope/agent-server.types';
 import type { Clip, Study, Stimulus, Transcript } from '../model/study.model';
 import { clipAt, clipLabel, MODERATOR_ROLE, MODERATOR_TRACK, trackOf } from '../model/transcript-mapper';
-import type { DropZone } from '../state/ingest.service';
+import type { DropZone } from '../model/drop-zones';
 import { DETAIL_LEVELS, DiscussionUiState, type DetailLevel } from '../state/discussion-ui.state';
 import { clipSpans } from './clip-span';
 import { clockLabel } from './time-format';
@@ -36,6 +37,8 @@ import { clockLabel } from './time-format';
 const GUIDE = 'guide';
 const QUESTIONS = 'questions';
 const STIMULI = 'stimuli';
+/** The comments row: a pill per commented phrase, a click on it comments the phrase there. */
+const COMMENTS = 'comments';
 const MODERATOR = MODERATOR_TRACK;
 /** The head of the participants: picks personas for the cast, holds the screener hint. */
 const PARTICIPANTS_HEAD = 'participants-head';
@@ -75,6 +78,25 @@ const EDGE_SPEED = 0.012;
  * and roles move to tooltips) and the clips fall back to their titles.
  */
 const NARROW_PX = 56 * 16;
+/** Within this distance (px) the cursor snaps to a marker, and a new marker to the cursor. */
+const SNAP_PX = 8;
+/** A comment's text in a pill's tooltip is cut after this many characters. */
+const COMMENT_PREVIEW_CHARS = 140;
+/** Resting this long (ms) on the time axis explains what a click there does. */
+const HINT_DELAY_MS = 800;
+/**
+ * After a click in the tracks the line holds still this long (ms), so the mouse can leave the
+ * timeline (e.g. for Play) without dragging the cursor along.
+ */
+const FREEZE_MS = 1000;
+
+/** The visible window (seconds) and where the tracks area sits in the canvas (px). */
+interface Frame {
+  start: number;
+  end: number;
+  left: number;
+  width: number;
+}
 
 /**
  * The multitrack timeline (vis-timeline + vis-data, each Apache-2.0 OR MIT; the peer build): the guide's blocks as the
@@ -116,6 +138,8 @@ export class MultitrackTimeline {
   readonly moderatorImage = input<string | null>(null);
   /** The moderator persona's colour, for the role badge's outline. */
   readonly moderatorColor = input<string | null>(null);
+  /** The badge on the moderator's track (a stand-in's own role in a recording). */
+  readonly moderatorRole = input(MODERATOR_ROLE);
 
   readonly dropped = output<{ zone: DropZone; files: File[] }>();
   readonly stimulusMoved = output<Pick<Stimulus, 'guid' | 'start' | 'end'>>();
@@ -123,12 +147,16 @@ export class MultitrackTimeline {
   readonly importVtt = output<void>();
   /** "Aufzeichnung aus LeanScope öffnen…": pick a recording of the connected repository. */
   readonly openRecording = output<void>();
-  /** What the red Play button says, e.g. "Diskussion starten". */
+  /** What the accent Play button says, e.g. "Diskussion starten". */
   readonly playLabel = input('Diskussion starten');
   /** The Play button is off, e.g. while a discussion runs or the setup is incomplete. */
   readonly playDisabled = input(false);
-  /** The red Play button: starts the discussion, or plays it once there is something to hear. */
+  /** A recording is playing: the player moves the cursor, leaving the timeline doesn't. */
+  readonly playing = input(false);
+  /** The accent Play button: starts the discussion, or plays it once there is something to hear. */
   readonly play = output<void>();
+  /** "Zum Anfang": the cursor back to 0:00. */
+  readonly rewind = output<void>();
   /** "Diskussion neu starten" in the ⋮ menu is off, e.g. for a recording or while one runs. */
   readonly restartDisabled = input(false);
   /** "Diskussion neu starten" in the ⋮ menu. */
@@ -141,6 +169,15 @@ export class MultitrackTimeline {
   readonly castRemove = output<string>();
   /** "Übernehmen": the picks answer the asked cast slot. */
   readonly castSubmit = output<CastRole>();
+  /**
+   * The phrases can be commented: the comments by clip guid (phrases without comments left out).
+   * Shows the comments row and "Zum nächsten Kommentar". Null: neither.
+   */
+  readonly comments = input<Record<string, StepComment[]> | null>(null);
+  /** A comment pill, or a click into the comments row: the phrase's guid and where (viewport px). */
+  readonly commentOpen = output<{ guid: string; anchor: { top: number; bottom: number; left: number } }>();
+  /** "Zum nächsten Kommentar": the cursor to that time (the page seeks, also while playing). */
+  readonly seek = output<number>();
 
   protected readonly ui = inject(DiscussionUiState);
   protected readonly levels = DETAIL_LEVELS;
@@ -156,9 +193,116 @@ export class MultitrackTimeline {
   protected readonly panning = signal(false);
   /** Too little width for the track heads' names and for full clip texts. */
   protected readonly narrow = signal(false);
+  /** The visible window, measured on every range change: places the markers over vis-timeline. */
+  private readonly frame = signal<Frame | null>(null);
+  /** The semi-transparent handle under the mouse in the time axis (seconds), or null. */
+  private readonly ghostTime = signal<number | null>(null);
+  /** The mouse rests on the time axis: the ghost explains what a click does. */
+  protected readonly ghostHint = signal(false);
+  private hintTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The phrase under the mouse in the comments row, its start the line snaps to. */
+  private readonly commentGhostClip = signal<Clip | null>(null);
+  /** The mouse is in the comments row, but over no phrase. */
+  private readonly commentGhostNone = signal<number | null>(null);
+  /** The mouse rests in the comments row: the hint says what a click does. */
+  protected readonly commentHint = signal(false);
+  private commentTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Where the comments row is (px within the canvas), measured with the frame. */
+  private readonly commentRow = signal<{ top: number; height: number } | null>(null);
+  /** The short line in the comments row at the start of the phrase a click would comment. */
+  protected readonly commentGhost = computed(() => {
+    const frame = this.frame();
+    const row = this.commentRow();
+    const clip = this.commentGhostClip();
+    const none = this.commentGhostNone();
+    if (!frame || !row || (!clip && none === null)) return null;
+    const time = clip ? clip.start : none!;
+    const x = xIn(frame, time);
+    if (x < frame.left || x > frame.left + frame.width) return null;
+    const count = clip ? (this.comments()?.[clip.guid]?.length ?? 0) : 0;
+    const hint = !clip
+      ? 'Hier gibt es keine Phrase zum Kommentieren'
+      : `Klicken: ${count ? 'weiteren Kommentar zur Phrase' : 'Phrase'} von ${clip.speakerName} (${clockLabel(clip.start)}) kommentieren`;
+    return { x, top: row.top, height: row.height, hint, empty: !clip };
+  });
+  /** The comments row is there (its pills change without rebuilding the track heads). */
+  private readonly hasComments = computed(() => this.comments() !== null);
+  /** The commented phrases by start, for "Zum nächsten Kommentar". */
+  private readonly commentTimes = computed(() => {
+    const comments = this.comments();
+    if (!comments) return [];
+    return this.transcript()
+      .clips.filter((c) => comments[c.guid]?.length)
+      .map((c) => ({ time: c.start, guid: c.guid }))
+      .sort((a, b) => a.time - b.time);
+  });
+  /** The phrase "Zum nächsten Kommentar" landed on: its comments show like a pill's tooltip. */
+  private readonly commentPeekGuid = signal<string | null>(null);
+  /**
+   * The next commented phrase from the cursor (the time selected) on, if any. One that starts at
+   * the cursor counts too (a comment at 0:00 with the cursor at 0:00), unless the button just
+   * landed on it.
+   */
+  protected readonly nextComment = computed(() => {
+    const cursor = this.ui.cursorTime();
+    const landed = this.commentPeekGuid();
+    const next = this.commentTimes().find(
+      (c) => c.time > cursor + 0.01 || (c.time >= cursor - 0.01 && c.guid !== landed),
+    );
+    return next ? { ...next, clock: clockLabel(next.time) } : null;
+  });
+  protected readonly commentPeek = computed(() => {
+    const guid = this.commentPeekGuid();
+    const frame = this.frame();
+    const row = this.commentRow();
+    if (!guid || !frame || !row) return null;
+    const clip = this.transcript().clips.find((c) => c.guid === guid);
+    const list = this.comments()?.[guid];
+    if (!clip || !list?.length) return null;
+    // The pill sticks to the left edge while its phrase is scrolled past; the tooltip goes with it.
+    const x = Math.min(Math.max(xIn(frame, clip.start), frame.left), frame.left + frame.width);
+    return {
+      x,
+      top: row.top + row.height,
+      heading: `${clip.speakerName} · ${clockLabel(clip.start)}`,
+      lines: commentPreviews(list),
+    };
+  });
+  protected readonly nextCommentLabel = computed(() => {
+    const next = this.nextComment();
+    return next ? `Zum nächsten Kommentar (${next.clock})` : 'Keine weiteren Kommentare';
+  });
+  /**
+   * The markers with their position (px within the canvas). One out of view sticks to that edge
+   * of the time axis (`pinned`), so it is plain that the cursor does not rest at the start.
+   */
+  protected readonly markerViews = computed(() => {
+    const frame = this.frame();
+    if (!frame) return [];
+    const preview = this.ui.previewTime();
+    const right = frame.left + frame.width;
+    return this.ui.markers().map((time) => {
+      const x = xIn(frame, time);
+      const pinned: 'left' | 'right' | null = x < frame.left ? 'left' : x > right ? 'right' : null;
+      return {
+        time,
+        x: Math.min(right, Math.max(frame.left, x)),
+        pinned,
+        clock: clockLabel(time),
+        snapped: time === preview,
+      };
+    });
+  });
+  protected readonly ghost = computed(() => {
+    const frame = this.frame();
+    const time = this.ghostTime();
+    return frame && time !== null ? { x: xIn(frame, time), clock: clockLabel(time) } : null;
+  });
   private edgeFrame = 0;
   private edgeDirection = 0;
   private lastPointerX = 0;
+  /** Until then (`performance.now()`) the line stays on the clicked cursor, see `FREEZE_MS`. */
+  private frozenUntil = 0;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly canvas = viewChild.required<ElementRef<HTMLElement>>('canvas');
 
@@ -167,9 +311,9 @@ export class MultitrackTimeline {
   private readonly groups = new DataSet<TimelineGroup>();
   private fittedLength = 0;
 
-  /** The clip under the red line (the cursor, or the mouse while it is over the tracks). */
+  /** The clip under the cursor line (the cursor, or the mouse while it is over the tracks). */
   private readonly activeClip = computed(() => clipAt(this.transcript().clips, this.ui.previewTime())?.guid ?? null);
-  /** The track of the clip under the red line: its avatar gets the red inner ring. */
+  /** The track of the clip under the cursor line: its avatar gets the accent inner ring. */
   private readonly activeTrack = computed(() => {
     const guid = this.activeClip();
     const clip = this.transcript().clips.find((c) => c.guid === guid);
@@ -201,6 +345,8 @@ export class MultitrackTimeline {
     inject(DestroyRef).onDestroy(() => {
       resize.disconnect();
       cancelAnimationFrame(this.edgeFrame);
+      clearTimeout(this.hintTimer);
+      clearTimeout(this.commentTimer);
       this.timeline?.destroy();
     });
 
@@ -221,8 +367,16 @@ export class MultitrackTimeline {
     });
 
     effect(() => sync(this.groups, this.buildGroups()));
+    // The jumped-to comments stay up while the cursor is in their phrase (also while it plays).
+    effect(() => {
+      const guid = this.commentPeekGuid();
+      if (!guid) return;
+      const clip = this.transcript().clips.find((c) => c.guid === guid);
+      const cursor = this.ui.cursorTime();
+      if (!clip || cursor < clip.start - 0.01 || cursor >= clip.end) this.commentPeekGuid.set(null);
+    });
     effect(() => sync(this.items, this.buildItems()));
-    // The speaker's avatar under the red line: toggled on the label element, so the groups (and
+    // The speaker's avatar under the cursor line: toggled on the label element, so the groups (and
     // their portraits) are not rebuilt on every turn. A rebuild sets it from the start.
     effect(() => {
       const track = this.activeTrack();
@@ -230,7 +384,7 @@ export class MultitrackTimeline {
         head.classList.toggle('speaking', head.dataset['track'] === track);
       }
     });
-    // The bubble under the red line turns red. Only the two clips that change are updated: this
+    // The bubble under the cursor line takes the accent colour. Only the two clips that change are updated: this
     // runs on every mouse move across a turn boundary.
     let shown: string | null = null;
     effect(() => {
@@ -260,7 +414,7 @@ export class MultitrackTimeline {
       // Track heights come from CSS; let vis-timeline measure them again.
       queueMicrotask(() => this.timeline?.redraw());
     });
-    // The red line follows the mouse while it is over the timeline, then returns to the cursor.
+    // The cursor line follows the mouse while it is over the timeline, then returns to the cursor.
     effect(() => {
       const time = this.ui.previewTime();
       this.timeline?.setCustomTime(ms(time), 'cursor');
@@ -269,20 +423,67 @@ export class MultitrackTimeline {
     // into view (with some air to the edges), keeping the zoom.
     effect(() => {
       const time = this.ui.hoverTime();
-      const timeline = this.timeline;
-      if (time === null || !timeline || this.canvas().nativeElement.matches(':hover')) return;
-      const { start, end } = timeline.getWindow();
-      const margin = (end.valueOf() - start.valueOf()) * 0.1;
-      const at = ms(time).valueOf();
-      if (at < start.valueOf() + margin || at > end.valueOf() - margin) {
-        timeline.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
-      }
+      if (time === null || !this.timeline || this.canvas().nativeElement.matches(':hover')) return;
+      untracked(() => this.scrollIntoView(time));
     });
   }
 
   protected zoom(direction: 1 | -1): void {
     if (direction > 0) this.timeline?.zoomIn(0.5);
     else this.timeline?.zoomOut(0.5);
+  }
+
+  /** "Zum Anfang": the page moves the cursor (also while playing); 0:00 scrolls into view. */
+  protected toStart(): void {
+    this.rewind.emit();
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    if (start.valueOf() > 0 || end.valueOf() < 0) {
+      const range = end.valueOf() - start.valueOf();
+      timeline.setWindow(ms(-0.02 * this.length()), new Date(range - 0.02 * this.length() * 1000), {
+        animation: { duration: 300, easingFunction: 'easeInOutQuad' },
+      });
+    }
+  }
+
+  /** "Zum nächsten Kommentar": the cursor to the next commented phrase, scrolled into view. */
+  protected toNextComment(): void {
+    const next = this.nextComment();
+    if (!next) return;
+    this.seek.emit(next.time);
+    this.scrollIntoView(next.time);
+    this.commentPeekGuid.set(next.guid);
+  }
+
+  /** Scrolls `time` into view (with some air to the edges) if it is not, keeping the zoom. */
+  private scrollIntoView(time: number): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    const margin = (end.valueOf() - start.valueOf()) * 0.1;
+    const at = ms(time).valueOf();
+    if (at < start.valueOf() + margin || at > end.valueOf() - margin) {
+      timeline.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
+    }
+  }
+
+  /** A marker's handle: the cursor jumps to it; one stuck to an edge scrolls into view. */
+  protected jumpTo(time: number, pinned: 'left' | 'right' | null = null): void {
+    this.ui.cursorTime.set(time);
+    if (pinned) this.timeline?.moveTo(ms(time), { animation: { duration: 300, easingFunction: 'easeInOutQuad' } });
+  }
+
+  /** Over a handle the line shows where a click on it leads. */
+  protected previewMarker(time: number | null): void {
+    this.ui.hoverTime.set(time);
+    if (time !== null) this.hideGhost();
+  }
+
+  protected removeMarker(time: number, event?: Event): void {
+    event?.preventDefault();
+    this.ui.removeMarker(time);
+    this.ui.hoverTime.set(null);
   }
 
   protected fit(): void {
@@ -292,7 +493,15 @@ export class MultitrackTimeline {
 
   protected keyDown(event: KeyboardEvent): void {
     const over = this.canvas().nativeElement.matches(':hover');
-    if (event.code !== 'Space' || !over || isTyping(event.target)) return;
+    if (!over || isTyping(event.target)) return;
+    // M: a marker where the line is (it follows the mouse, snapped).
+    if (event.code === 'KeyM' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.repeat) {
+      event.preventDefault();
+      this.ui.addMarker(this.ui.previewTime());
+      this.hideGhost();
+      return;
+    }
+    if (event.code !== 'Space') return;
     event.preventDefault(); // no page scroll
     this.panning.set(true);
   }
@@ -321,6 +530,17 @@ export class MultitrackTimeline {
 
   /** A click on a cast button in a track head (the heads are vis-timeline DOM, not a template). */
   private castAction(event: MouseEvent): void {
+    const comment = (event.target as Element | null)?.closest?.<HTMLElement>('[data-clip-comment]');
+    if (comment) {
+      event.stopPropagation();
+      event.preventDefault();
+      const rect = comment.getBoundingClientRect();
+      this.commentOpen.emit({
+        guid: comment.dataset['clipComment'] ?? '',
+        anchor: { top: rect.top, bottom: rect.bottom, left: rect.left },
+      });
+      return;
+    }
     const button = (event.target as Element | null)?.closest?.<HTMLElement>('[data-cast-action]');
     if (!button) return;
     event.stopPropagation();
@@ -370,7 +590,7 @@ export class MultitrackTimeline {
   private zoneAt(event: Event): DropZone {
     const group = this.timeline?.getEventProperties(event).group as string | null | undefined;
     if (group === STIMULI) return 'stimulus';
-    if (!group || group === GUIDE || group === QUESTIONS) {
+    if (!group || group === GUIDE || group === QUESTIONS || group === COMMENTS) {
       return group || this.isAboveTracks(event) ? 'interview-guide' : 'screener';
     }
     return 'screener';
@@ -436,18 +656,45 @@ export class MultitrackTimeline {
     timeline.on('timechange', (props: { id: string; time: Date }) => {
       if (props.id === 'cursor') this.ui.cursorTime.set(Math.max(0, seconds(props.time)));
     });
-    timeline.on('mouseMove', (props: { time?: Date; what?: string | null }) => {
+    timeline.on('mouseMove', (props: { time?: Date; what?: string | null; group?: string | null }) => {
       // Over the track heads the line stays on the cursor, so a click there shows where it jumped.
       const overTracks = props.time && props.what && props.what !== 'group-label';
-      this.ui.hoverTime.set(overTracks ? Math.max(0, seconds(props.time!)) : null);
+      const time = overTracks ? Math.max(0, seconds(props.time!)) : null;
+      if (this.frozen()) {
+        this.hideGhost();
+        this.hideCommentGhost();
+        return;
+      }
+      // In the comments row the line snaps to the start of the phrase a click would comment.
+      const commenting = time !== null && props.group === COMMENTS && props.what !== 'item';
+      const clip = commenting ? (clipAt(this.transcript().clips, time) ?? null) : null;
+      if (commenting) this.showCommentGhost(clip, time);
+      else this.hideCommentGhost();
+      this.ui.hoverTime.set(time === null ? null : clip ? clip.start : this.snapToMarker(time));
+      if (props.what === 'axis' && time !== null) this.showGhost(this.snapToCursor(time));
+      else this.hideGhost();
     });
     timeline.on('click', (props: { what?: string; group?: string; item?: string; time?: Date; event?: Event }) => {
       if ((props.event?.target as Element | null)?.closest?.('[data-cast-action]')) return;
-      if (props.what === 'group-label' && props.group) this.selectTrack(String(props.group));
-      else if ((props.what === 'axis' || props.what === 'background') && props.time && !this.panning()) {
-        this.ui.cursorTime.set(Math.max(0, seconds(props.time)));
+      if (props.what === 'group-label' && props.group) return this.selectTrack(String(props.group));
+      if (!props.time || this.panning()) return;
+      // A click in the tracks (not the comments row, not the time axis) sets the cursor: the line
+      // holds still there for a moment, so the mouse can leave for Play.
+      if (props.group !== COMMENTS && (props.what === 'background' || props.what === 'item')) this.freeze();
+      if (props.group === COMMENTS) {
+        if (!props.item) this.commentAtPointer(seconds(props.time));
+      } else if (props.what === 'axis') {
+        // The time axis sets markers: one by a click, another one with Shift.
+        const time = this.snapToCursor(Math.max(0, seconds(props.time)));
+        if ((props.event as MouseEvent | undefined)?.shiftKey) this.ui.addMarker(time);
+        else this.ui.placeMarker(time);
+        this.hideGhost();
+      } else if (props.what === 'background') {
+        this.ui.cursorTime.set(this.snapToMarker(Math.max(0, seconds(props.time))));
       }
     });
+    // The markers are drawn over vis-timeline: they follow every pan and zoom.
+    timeline.on('rangechange', () => this.measure());
     timeline.on('select', (props: { items: string[] }) => this.selectItem(props.items[0]));
     // vis-timeline has no sticky rows: after every redraw the guide, question and stimuli tracks
     // are shifted down by the scroll offset (--pin, see the SCSS), so they stay at the top while
@@ -460,15 +707,26 @@ export class MultitrackTimeline {
       const axis = host.querySelector<HTMLElement>('.vis-panel.vis-top');
       if (axis) host.style.setProperty('--axis-height', `${axis.offsetHeight}px`);
       keepPinnedVisible(timeline);
+      this.measure();
     });
     const canvas = this.canvas().nativeElement;
     // Capture: the cast buttons answer before vis-timeline sees the click.
     canvas.addEventListener('click', (event) => this.castAction(event), true);
     canvas.addEventListener('mouseleave', () => {
       this.stopEdgeScroll();
+      // The cursor stays where the line was (Play starts there); "Zum Anfang" takes it back to 0:00.
+      // While playing, the player moves it.
+      const hovered = this.ui.hoverTime();
+      if (hovered !== null && !this.playing()) this.ui.cursorTime.set(hovered);
       this.ui.hoverTime.set(null);
+      this.hideGhost();
+      this.hideCommentGhost();
     });
-    canvas.addEventListener('mousemove', (event) => this.edgeScroll(event));
+    canvas.addEventListener('mousemove', (event) => {
+      this.edgeScroll(event);
+      // The pointer is back on the timeline: its own tooltips take over.
+      this.commentPeekGuid.set(null);
+    });
     canvas.addEventListener('mousedown', () => this.stopEdgeScroll());
 
     this.timeline = timeline;
@@ -507,11 +765,11 @@ export class MultitrackTimeline {
     const next = Math.min(highest, Math.max(lowest, from + step));
     if (next === from) return;
     timeline.setWindow(new Date(next), new Date(next + range), { animation: false });
-    // The red line stays under the mouse while the content moves.
+    // The cursor line stays under the mouse while the content moves.
     const rect = center.getBoundingClientRect();
     const after = timeline.getWindow();
     const time = after.start.valueOf() + ((this.lastPointerX - rect.left) / rect.width) * (after.end.valueOf() - after.start.valueOf());
-    this.ui.hoverTime.set(Math.max(0, time / 1000));
+    if (!this.frozen()) this.ui.hoverTime.set(this.snapToMarker(Math.max(0, time / 1000)));
     if (after.start.valueOf() !== from) this.edgeFrame = requestAnimationFrame(() => this.edgeStep());
   }
 
@@ -521,12 +779,118 @@ export class MultitrackTimeline {
     this.edgeFrame = 0;
   }
 
+  /** The line shows the cursor, not the mouse, for `FREEZE_MS`. */
+  private freeze(): void {
+    this.frozenUntil = performance.now() + FREEZE_MS;
+    this.ui.hoverTime.set(null);
+  }
+
+  private frozen(): boolean {
+    return performance.now() < this.frozenUntil;
+  }
+
+  // --- Markers ---------------------------------------------------------------------------------
+
+  private measure(): void {
+    const timeline = this.timeline;
+    const center = this.centerPanel();
+    if (!timeline || !center) return;
+    const { start, end } = timeline.getWindow();
+    const rect = center.getBoundingClientRect();
+    const canvas = this.canvas().nativeElement.getBoundingClientRect();
+    const row = this.canvas().nativeElement.querySelector('.vis-foreground .vis-group.track-comments');
+    const rowRect = row?.getBoundingClientRect();
+    this.commentRow.set(rowRect ? { top: rowRect.top - canvas.top, height: rowRect.height } : null);
+    this.frame.set({
+      start: start.valueOf() / 1000,
+      end: end.valueOf() / 1000,
+      left: rect.left - canvas.left,
+      width: rect.width,
+    });
+  }
+
+  /** Seconds that `SNAP_PX` stand for at the current zoom. */
+  private snapSeconds(): number {
+    const frame = this.frame();
+    return frame && frame.width > 0 ? (SNAP_PX * (frame.end - frame.start)) / frame.width : 0;
+  }
+
+  /** The nearest marker when `time` is within snapping distance of it, else `time`. */
+  private snapToMarker(time: number): number {
+    const reach = this.snapSeconds();
+    let best = time;
+    let distance = reach;
+    for (const marker of this.ui.markers()) {
+      const d = Math.abs(marker - time);
+      if (d <= distance) {
+        best = marker;
+        distance = d;
+      }
+    }
+    return best;
+  }
+
+  /** A new marker close to the cursor lands exactly on it. */
+  private snapToCursor(time: number): number {
+    const cursor = this.ui.cursorTime();
+    return Math.abs(cursor - time) <= this.snapSeconds() ? cursor : time;
+  }
+
+  private showGhost(time: number): void {
+    // Over an existing marker the ghost would only hide its handle.
+    if (this.ui.markers().some((m) => Math.abs(m - time) <= this.snapSeconds())) return this.hideGhost();
+    this.ghostTime.set(time);
+    this.ghostHint.set(false);
+    clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => this.ghostHint.set(this.ghostTime() !== null), HINT_DELAY_MS);
+  }
+
+  private hideGhost(): void {
+    clearTimeout(this.hintTimer);
+    this.ghostTime.set(null);
+    this.ghostHint.set(false);
+  }
+
+  private showCommentGhost(clip: Clip | null, time: number): void {
+    const before = this.commentGhostClip();
+    const moved = clip ? before?.guid !== clip.guid : before !== null || this.commentGhostNone() === null;
+    this.commentGhostClip.set(clip);
+    this.commentGhostNone.set(clip ? null : time);
+    if (!moved) return;
+    // A new phrase under the mouse: the hint waits for the mouse to rest again.
+    this.commentHint.set(false);
+    clearTimeout(this.commentTimer);
+    this.commentTimer = setTimeout(() => this.commentHint.set(!!this.commentGhost()), HINT_DELAY_MS);
+  }
+
+  private hideCommentGhost(): void {
+    clearTimeout(this.commentTimer);
+    this.commentGhostClip.set(null);
+    this.commentGhostNone.set(null);
+    this.commentHint.set(false);
+  }
+
+  /** A click into the comments row: the phrase there is commented, under the snapped line. */
+  private commentAtPointer(time: number): void {
+    const clip = clipAt(this.transcript().clips, Math.max(0, time));
+    const ghost = this.commentGhost();
+    if (!clip || !ghost) return;
+    const canvas = this.canvas().nativeElement.getBoundingClientRect();
+    this.ui.cursorTime.set(clip.start);
+    this.commentHint.set(false);
+    clearTimeout(this.commentTimer);
+    this.commentOpen.emit({
+      guid: clip.guid,
+      anchor: { top: canvas.top + ghost.top, bottom: canvas.top + ghost.top + ghost.height, left: canvas.left + ghost.x },
+    });
+  }
+
   private centerPanel(): HTMLElement | null {
     return this.canvas().nativeElement.querySelector('.vis-panel.vis-center');
   }
 
   private selectTrack(group: string): void {
-    if (group !== GUIDE && group !== QUESTIONS && group !== STIMULI && group !== PARTICIPANTS_HEAD) {
+    if (group !== GUIDE && group !== QUESTIONS && group !== STIMULI && group !== COMMENTS && group !== PARTICIPANTS_HEAD) {
       this.ui.togglePersona(group, this.transcript().clips);
     }
   }
@@ -554,7 +918,7 @@ export class MultitrackTimeline {
     const active = untracked(this.activeTrack);
     const cast = this.cast();
     const asked = this.ui.askedPlace();
-    const moderatorHead = speakerHead(MODERATOR, this.moderatorName(), 'MO', true, true, this.moderatorImage(), MODERATOR_ROLE, active, this.moderatorColor() ?? undefined);
+    const moderatorHead = speakerHead(MODERATOR, this.moderatorName(), 'MO', true, true, this.moderatorImage(), this.moderatorRole(), active, this.moderatorColor() ?? undefined);
     if (cast?.editable.moderator) moderatorHead.append(castButton('menu-moderator', 'Moderation wählen', 'chevron-down'));
     const participantsHead = label('Teilnehmende', 'users');
     if (cast?.editable.participants) {
@@ -566,6 +930,7 @@ export class MultitrackTimeline {
       participantsHead.append(submit);
     }
     const groups: TimelineGroup[] = [
+      ...(this.hasComments() ? [{ id: COMMENTS, order: -1, content: commentsLabel(), className: 'track-comments' }] : []),
       { id: GUIDE, order: 0, content: label('Leitfaden', 'book'), className: 'track-guide' },
       { id: QUESTIONS, order: 1, content: label('Fragen', 'list'), className: 'track-questions' },
       { id: STIMULI, order: 2, content: label('Stimuli', 'layers'), className: 'track-stimuli' },
@@ -610,7 +975,12 @@ export class MultitrackTimeline {
     const length = this.length();
     const items: TimelineItem[] = [];
 
+    const pending: PlacedBlock[] = [];
     for (const block of this.blocks()) {
+      if (block.planned) {
+        pending.push(block);
+        continue;
+      }
       items.push({
         id: `block:${block.code}`,
         group: GUIDE,
@@ -618,11 +988,25 @@ export class MultitrackTimeline {
         start: ms(block.start),
         end: ms(block.end),
         content: blockLabel(block),
-        title: `${block.code} ${block.title} · ${block.minutes} min${block.planned ? ' (geplant)' : ''}`,
-        className: `block tone-${block.tone}` + (block.planned ? ' planned' : '') + (block.done ? ' done' : ''),
+        title: `${block.code} ${block.title} · ${clockLabel(block.end - block.start)}`,
+        className: `block tone-${block.tone}` + (block.done ? ' done' : ''),
         selectable: false,
         // 'auto': once the block starts left of the view, its label sticks to the left edge.
         align: 'auto',
+      });
+    }
+    // The blocks not reached yet take no time: their letters, as wide as they are, after the last
+    // reached block.
+    if (pending.length) {
+      items.push({
+        id: 'block:pending',
+        group: GUIDE,
+        type: 'box',
+        start: ms(pending[0].start),
+        content: pendingLabel(pending),
+        title: `Noch nicht besprochen: ${pending.map((b) => `${b.code} ${b.title}`).join(', ')}`,
+        className: 'block pending',
+        selectable: false,
       });
     }
     if (!study.guide) items.push(hint(GUIDE, length, 'Leitfaden (.docx, .md) oder Aufzeichnung (.vtt) hier ablegen'));
@@ -668,6 +1052,30 @@ export class MultitrackTimeline {
       items.push(hint(PARTICIPANTS_HEAD, length, 'Screener (.xlsx, .docx) hier ablegen'));
     }
 
+    const comments = this.comments();
+    if (comments) {
+      const commented = transcript.clips
+        .filter((c) => comments[c.guid]?.length)
+        .sort((a, b) => a.start - b.start);
+      commented.forEach((clip, i) => {
+        const list = comments[clip.guid];
+        items.push({
+          id: `comment:${clip.guid}`,
+          group: COMMENTS,
+          // A range up to the next commented phrase, so that 'auto' keeps the pill at the left
+          // edge while it is scrolled past, like a question badge. Only the pill is drawn.
+          type: 'range',
+          start: ms(clip.start),
+          end: ms(Math.max(commented[i + 1]?.start ?? length, clip.start + 1)),
+          align: 'auto',
+          content: commentPill(clip.guid, list.length),
+          title: commentTooltip(clip, list),
+          className: 'comment-mark',
+          selectable: false,
+        });
+      });
+    }
+
     const active = untracked(this.activeClip);
     const spans = clipSpans(transcript.clips, length);
     for (const clip of transcript.clips) {
@@ -707,7 +1115,7 @@ export class MultitrackTimeline {
 }
 
 /** The tracks that stay at the top while the speaker tracks scroll (see `--pin`). */
-const PINNED = [GUIDE, QUESTIONS, STIMULI];
+const PINNED = [COMMENTS, GUIDE, QUESTIONS, STIMULI];
 
 /** vis-timeline internals: a track decides by its scroll position whether to draw its items. */
 interface VisGroup {
@@ -840,6 +1248,46 @@ function clipContent(title: string, value: string): HTMLElement {
   return el;
 }
 
+/** The comments row's head; its tooltip says what a click into the row does. */
+function commentsLabel(): HTMLElement {
+  const el = label('Kommentare', 'message');
+  el.title = 'Kommentare · In die Zeile klicken, um die Phrase dort zu kommentieren';
+  return el;
+}
+
+/**
+ * A commented phrase in the comments row: a white pill with the number of its comments, at the
+ * phrase's start (handled by `castAction`, like the track heads' buttons).
+ */
+function commentPill(guid: string, count: number): HTMLElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'comment-pill';
+  button.dataset['clipComment'] = guid;
+  button.setAttribute('aria-label', `Kommentare (${count})`);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.append(iconSvg('message'), text('span', String(count), 'comment-count'));
+  return button;
+}
+
+/** A pill's tooltip: whose phrase, when, and what its comments say (escaped: vis sets it as HTML). */
+function commentTooltip(clip: Clip, comments: readonly StepComment[]): string {
+  const lines = commentPreviews(comments).map((line) => `• ${escapeHtml(line)}`);
+  return `<strong>${escapeHtml(clip.speakerName)} · ${clockLabel(clip.start)}</strong><br>${lines.join('<br>')}`;
+}
+
+/** The comments' texts, each cut to a preview. */
+function commentPreviews(comments: readonly StepComment[]): string[] {
+  return comments.map((c) => {
+    const value = c.text.trim();
+    return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
+  });
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
 /** A title's leading emoji (with variation selectors and joined sequences such as 👩‍💻). */
 const LEADING_EMOJI = /^(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*️?)\s*/u;
 
@@ -856,7 +1304,7 @@ function clipTitle(title: string): HTMLElement {
   return el;
 }
 
-/** Like the sidebar's block headings: the letter in a pearl (green when done), title, minutes. */
+/** Like the sidebar's block headings: the letter in a pearl (green when done), title, real length. */
 function blockLabel(block: PlacedBlock): HTMLElement {
   const el = document.createElement('span');
   el.className = 'block-label';
@@ -865,9 +1313,26 @@ function blockLabel(block: PlacedBlock): HTMLElement {
   el.append(
     pearl,
     text('span', block.title, 'block-title'),
-    text('span', `${block.minutes} min`, 'block-minutes'),
+    text('span', clockLabel(block.end - block.start), 'block-minutes'),
   );
   return el;
+}
+
+/** The blocks not reached yet: only their letters. */
+function pendingLabel(blocks: PlacedBlock[]): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'block-label';
+  for (const block of blocks) {
+    const pearl = text('span', block.code, 'pearl');
+    pearl.setAttribute('aria-label', `${block.code} ${block.title}, noch nicht besprochen`);
+    el.append(pearl);
+  }
+  return el;
+}
+
+/** Where `time` lies in the canvas (px). */
+function xIn(frame: Frame, time: number): number {
+  return frame.left + ((time - frame.start) / (frame.end - frame.start)) * frame.width;
 }
 
 function stimulusContent(stimulus: Stimulus): HTMLElement {

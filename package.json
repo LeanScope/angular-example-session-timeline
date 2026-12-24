@@ -1,6 +1,6 @@
 {
-  "name": "leanscope-agent-kit-angular-quickstart",
-  "version": "0.10.3",
+  "name": "angular-example-session-timeline",
+  "version": "0.24.0",
   "scripts": {
     "ng": "ng",
     "start": "node scripts/run-ng.mjs serve --open",

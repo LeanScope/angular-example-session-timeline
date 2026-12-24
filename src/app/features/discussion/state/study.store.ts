@@ -1,36 +1,23 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
 import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
-import { APP_ENV } from '../../app-env';
 import { withPortrait } from '../model/portrait-match';
-import { toStudy, type StudyQueryResult } from '../model/study-mapper';
 import { EMPTY_STUDY, type Study, type Stimulus } from '../model/study.model';
 
 const PLACEMENTS_KEY = 'discussion.stimulus-placements';
 
 /**
- * The study as LeanScope holds it: read through the published query "Studie der Choreo" and
- * refreshed whenever the document worker reports progress. Stimulus placements on the timeline
- * are the user's and live in this browser.
+ * The study the discussion shows: the one a recording (from the repository, a file or a demo)
+ * brings along. Stimulus placements on the timeline are the user's and live in this browser.
  */
 @Injectable()
 export class StudyStore {
-  private readonly env = inject(APP_ENV);
   private readonly agentServerUrl = inject(LEANSCOPE_CONFIG).agentServerUrl;
-  // runQuery needs no session of its own: it only uses the server's URL.
-  private readonly client = inject(LeanScopeSessionService);
 
   private readonly _study = signal<Study>(EMPTY_STUDY);
-  private readonly _loading = signal(false);
-  private readonly _error = signal<string | null>(null);
   private readonly placements = signal<Record<string, { start: number; end: number }>>(
     readPlacements(),
   );
-  private refreshing: Promise<void> | null = null;
-  private refreshAgain = false;
 
-  readonly loading = this._loading.asReadonly();
-  readonly error = this._error.asReadonly();
   readonly study = computed<Study>(() => {
     const study = this._study();
     const placed = this.placements();
@@ -48,39 +35,9 @@ export class StudyStore {
   readonly guide = computed(() => this.study().guide);
   readonly questions = computed(() => this.guide()?.blocks.flatMap((b) => b.questions) ?? []);
 
-  /** Shows a given study instead of the repository's (demo mode). */
+  /** Shows a given study: a recording's, or the empty one. */
   load(study: Study): void {
     this._study.set(study);
-  }
-
-  /** Reads the study again. Calls never overlap; one more follows if asked for meanwhile. */
-  refresh(): Promise<void> {
-    if (this.refreshing) {
-      this.refreshAgain = true;
-      return this.refreshing;
-    }
-    const { studyQueryGuid, ingestChoreoGuid } = this.env;
-    if (!studyQueryGuid.trim() || !ingestChoreoGuid.trim()) return Promise.resolve();
-    this._loading.set(true);
-    this.refreshing = (async () => {
-      do {
-        this.refreshAgain = false;
-        try {
-          const data = await this.client.runQuery<StudyQueryResult>(
-            studyQueryGuid.trim(),
-            ingestChoreoGuid.trim(),
-          );
-          this._study.set(toStudy(data));
-          this._error.set(null);
-        } catch (err) {
-          this._error.set(err instanceof Error ? err.message : String(err));
-        }
-      } while (this.refreshAgain);
-    })().finally(() => {
-      this.refreshing = null;
-      this._loading.set(false);
-    });
-    return this.refreshing;
   }
 
   placeStimulus(stimulus: Pick<Stimulus, 'guid' | 'start' | 'end'>): void {

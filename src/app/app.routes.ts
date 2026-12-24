@@ -3,7 +3,7 @@ import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
 import { AppShell } from './features/shell/app-shell';
 import { authGuard } from './leanscope/auth.guard';
-import { demoOrAuthGuard } from './features/discussion/demo';
+import { entryGuard } from './features/launch/entry.guard';
 
 export const routes: Routes = [
   {
@@ -19,9 +19,11 @@ export const routes: Routes = [
     path: '',
     pathMatch: 'full',
     component: AppShell,
-    // A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the login)
-    // opens without a login.
-    canActivate: [demoOrAuthGuard],
+    // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
+    // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the
+    // login) opens without a login. A deployed app opened directly goes on to `/apps` (see
+    // entryGuard).
+    canActivate: [entryGuard],
     children: [
       {
         path: '',
@@ -30,6 +32,13 @@ export const routes: Routes = [
         title: 'Gruppendiskussion',
       },
     ],
+  },
+  {
+    // The app resources (Custom Agentic Session Apps) of this app the user reaches.
+    path: 'apps',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/launch/launch-page').then((m) => m.LaunchPage),
+    title: 'Apps',
   },
   {
     // The starter's pages: what is missing in the setup, and a generic session view.

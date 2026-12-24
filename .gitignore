@@ -43,7 +43,16 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 
+# Brand packs laid over the app from outside: a customer's brand kit lives in its own repository
+# and is linked in here. Only the packs below belong to this repository.
+/public/brands/*
+!/public/brands/default/
+!/public/brands/centigrade/
+
 # LeanScope secrets (see .env.example)
 .env
 .env.*
 !.env.example
+
+# Hand-off notes from other repositories (they may hold internal details; this repository is public)
+tasks/

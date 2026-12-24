@@ -1,83 +1,144 @@
 import { Injectable, inject } from '@angular/core';
+import type { LinkedResource } from './agent-server.types';
 import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from './leanscope.config';
 import { LeanScopeAuthService } from './leanscope-auth.service';
+import { LeanScopeLaunch } from './leanscope-launch.service';
 
 /**
- * Reads the configured repository (LEANSCOPE_REPOSITORY_ID) as the signed-in user, without a
- * session. Every call carries the login JWT as Bearer and `?repositoryId=<id>`, because a login
- * names no repository (see the agent server's tasks/todo-login-jwt-repository-reads.md):
+ * Reads the app's repository through a SESSION, never with the login: an app is session-scoped.
+ * The session is `LeanScopeLaunch.session()`: the one LeanScope launched the app with, or, signed
+ * in, the entry choreo's session the app created and adopted.
  *
- *   query(document, variables)  → POST /api/v1/queries               (Bearer)
- *                                 The caller's own read query, run against that
- *                                 repository. It declares `$repositoryId: Int!`; the server
- *                                 fills it in. Only `query` operations run. Returns the GraphQL
- *                                 `data` as is; the caller maps the fields.
- *   file(resource, file)        → GET /api/v1/resources/<resourceGuid>/files/<fileGuid>
- *                                 (Bearer) → a blob URL and the file's MIME type (the
- *                                 response's `Content-Type`). A file is reached through the
- *                                 resource that lists it in its `fileRefs`.
- *   fileUrl(resource, file)     → the same, the blob URL only.
+ *   linked()           GET  …/sessions/<token>/choreo/resources → what the session may read
+ *   guidsOf(keys)      the guids of linked resources, found by their `key` (no guid in `.env`)
+ *   run(guid, vars)    POST …/sessions/<token>/queries/<guid> with `{ variables }` and nothing else
  *
- * Unlike `LeanScopeSessionService.runQuery` (a published query, by guid), this needs no session
- * of the choreo to have run on the server.
- *
- * Private files can't be an `<img src>` (an image request sends no Bearer), so a file is fetched
- * with it and handed out as a blob URL. Revoke it with `URL.revokeObjectURL` when it is
- * no longer shown.
+ * The session is the capability: it may run the published Query resources its choreo links (a
+ * query bundle counts), and the Query decides which of the session's repositories it reads. The
+ * server injects `$repositoryId`; the result is the GraphQL `data` as is, and the caller maps the
+ * fields. No ad-hoc documents and no private file route: a resource's image comes with its public
+ * URL (`image_.fullSizePublicUrl`).
  */
-/** A fetched file: a blob URL to show it, and its own MIME type ('' when the server names none). */
-export interface RepositoryFile {
-  url: string;
-  mimeType: string;
+/** A session read the agent server answered with an error status (after any retries). */
+export class RepositoryReadError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RepositoryReadError';
+  }
 }
+
+/**
+ * The session can no longer read its repository: the server could not reach it even after the
+ * retries. Seen when a long-lived session's read access has run out (the agent server mints it
+ * for one hour and does not renew it yet); starting the session over gives it new access.
+ */
+export function isUnreachableRead(err: unknown): boolean {
+  return err instanceof RepositoryReadError && TRANSIENT.has(err.status);
+}
+
+/** Statuses that say the repository could not be reached right now, not that the read is wrong. */
+const TRANSIENT = new Set([502, 503, 504]);
+/** How long to wait before asking again after such a status: twice, then the error stands. */
+export const RETRY_DELAYS_MS = [400, 1200];
 
 @Injectable({ providedIn: 'root' })
 export class RepositoryResourcesService {
   private readonly config = inject(LEANSCOPE_CONFIG);
   private readonly fetch = inject(LEANSCOPE_FETCH);
   private readonly auth = inject(LeanScopeAuthService);
+  private readonly launch = inject(LeanScopeLaunch);
+  /** `choreo/resources` by session, so one session lists its resources once. */
+  private readonly listed = new Map<string, Promise<LinkedResource[]>>();
 
-  /** True when a user is signed in and a repository is configured, so the reads can be tried. */
+  /** True when a session is there to read through, or one is coming (signed in, with a choreo). */
   get available(): boolean {
-    return this.auth.signedIn() && !!this.config.repositoryId?.trim() && !!this.config.agentServerUrl.trim();
+    if (!this.config.agentServerUrl.trim()) return false;
+    if (this.launch.sessionUrl() || this.launch.sessionToken()) return true;
+    return this.auth.signedIn() && (!!this.launch.app() || !!this.launch.choreoScenarioGuid());
   }
 
-  async query<T = unknown>(document: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const res = await this.call('queries', {
+  /** What the session may read: the resources its choreo links. */
+  async linked(): Promise<LinkedResource[]> {
+    const url = await this.launch.session();
+    let listing = this.listed.get(url);
+    if (!listing) {
+      listing = this.call(url, 'choreo/resources').then(
+        async (res) => ((await res.json()) as { resources?: LinkedResource[] }).resources ?? [],
+      );
+      listing.catch(() => this.listed.delete(url));
+      this.listed.set(url, listing);
+    }
+    return listing;
+  }
+
+  /**
+   * The guids of the linked resources named by `keys` (`{ name: key }` → `{ name: guid }`), by
+   * their `key`, case ignored. Throws naming every key the session does not link.
+   */
+  async guidsOf<K extends string>(keys: Readonly<Record<K, string>>): Promise<Record<K, string>> {
+    return guidsByKey(await this.linked(), keys);
+  }
+
+  async run<T = unknown>(queryGuid: string, variables: Record<string, unknown> = {}): Promise<T> {
+    const url = await this.launch.session();
+    const res = await this.call(url, `queries/${encodeURIComponent(queryGuid.trim())}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: document, variables }),
+      body: JSON.stringify({ variables }),
     });
     const body = (await res.json()) as { data?: T; errors?: { message?: string }[] };
     if (body.errors?.length) throw new Error(body.errors.map((e) => e.message ?? 'unknown error').join('; '));
     return body.data as T;
   }
 
-  async file(resourceGuid: string, fileGuid: string): Promise<RepositoryFile> {
-    const res = await this.call(
-      `resources/${encodeURIComponent(resourceGuid.trim())}/files/${encodeURIComponent(fileGuid.trim())}`,
-    );
-    const blob = await res.blob();
-    // "image/png; charset=…" → "image/png"
-    return { url: URL.createObjectURL(blob), mimeType: blob.type.split(';')[0].trim().toLowerCase() };
-  }
-
-  async fileUrl(resourceGuid: string, fileGuid: string): Promise<string> {
-    return (await this.file(resourceGuid, fileGuid)).url;
-  }
-
-  private async call(path: string, init: RequestInit = {}): Promise<Response> {
-    const base = this.config.agentServerUrl.replace(/\/+$/, '');
-    const bearer = await this.auth.bearer();
-    const repository = encodeURIComponent(this.config.repositoryId.trim());
-    const res = await this.fetch(`${base}/api/v1/${path}?repositoryId=${repository}`, {
-      ...init,
-      headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${bearer}` },
-    });
+  /**
+   * A route of the session: its token in the URL authorizes it. Every route here only reads, so
+   * an answer that says the server could not reach the repository right now (`502`, `503`,
+   * `504`) is asked again, after `RETRY_DELAYS_MS`.
+   */
+  private async call(controllerUrl: string, path: string, init: RequestInit = {}): Promise<Response> {
+    let res = await this.fetch(`${controllerUrl}/${path}`, init);
+    for (const delay of RETRY_DELAYS_MS) {
+      if (!TRANSIENT.has(res.status)) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      res = await this.fetch(`${controllerUrl}/${path}`, init);
+    }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw new Error(`The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+      throw new RepositoryReadError(res.status, `The repository did not answer (${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
     }
     return res;
   }
+}
+
+/**
+ * Finds linked resources by `key` (case ignored): `{ name: key }` → `{ name: guid }`. Throws naming
+ * the keys that are missing: the resource is not linked to the choreo, or carries no such `key`.
+ */
+export function guidsByKey<K extends string>(
+  resources: readonly LinkedResource[],
+  keys: Readonly<Record<K, string>>,
+): Record<K, string> {
+  const byKey = new Map<string, string>();
+  for (const r of resources) {
+    const key = r.key?.trim().toLowerCase();
+    if (key && r.guid && !byKey.has(key)) byKey.set(key, r.guid);
+  }
+  const found = {} as Record<K, string>;
+  const missing: string[] = [];
+  for (const name of Object.keys(keys) as K[]) {
+    const guid = byKey.get(keys[name].trim().toLowerCase());
+    if (guid) found[name] = guid;
+    else missing.push(keys[name]);
+  }
+  if (missing.length) {
+    throw new Error(
+      `The choreo links no resource with the key ${missing.map((k) => `"${k}"`).join(', ')} ` +
+        '(link it, and set that `key` on its IS edge to its type).',
+    );
+  }
+  return found;
 }

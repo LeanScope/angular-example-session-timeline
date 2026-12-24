@@ -24,14 +24,19 @@ const fromEnv: LeanScopeEnv = {
 };
 
 export const environment: { leanscope: LeanScopeConfig; app: AppEnv } = {
-  /** App settings from `.env` (APP_BRAND, APP_INGEST_CHOREO_GUID, APP_STUDY_QUERY_GUID). */
+  /** App settings from `.env` (APP_NAME, APP_BRAND, APP_DEMO). */
   app: { ...EMPTY_APP_ENV, ...defined?.app },
 
   leanscope: {
     /** The LeanScope Agent Server (REST + SSE). API docs: <agentServerUrl>/api/v1/docs */
     agentServerUrl: defined?.agentServerUrl?.trim() || 'https://dev.api.agents.leanscope.ai',
 
-    /** The agent server's own UI. The session's chat shows in its support widget. */
+    /**
+     * The agent server's own UI: it serves the support widget, where the session's chat shows.
+     * Endusers never see it: the page answers the session's questions itself. The widget only
+     * appears when the address asks for it (`&supportMode=reactive|proactive|dev`). Empty: no
+     * widget, whatever the address says.
+     */
     agentUiUrl: 'https://dev.agents.leanscope.ai',
 
     /** Language the session speaks, e.g. 'en' or 'de'. */

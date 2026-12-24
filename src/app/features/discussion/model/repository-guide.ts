@@ -1,18 +1,7 @@
 import { guideFromMarkdown } from './guide-markdown';
 import type { Guide } from './study.model';
 
-/** The resources with the given guids, with their text. Runs on the token's repository. */
-export const GUIDE_BY_GUID = `query GuideByGuid($repositoryId: Int!, $guids: [String!]!) {
-  uxmData(repositoryId: $repositoryId) {
-    resources(where: { _guid: { in: $guids } }) {
-      guid: _guid
-      line
-      description
-    }
-  }
-}`;
-
-/** A row of `GUIDE_BY_GUID`. */
+/** A resource with its text, as ❓Resources by guid (`RecordingQueries.resources`) reads it. */
 export interface GuideRow {
   guid: string;
   line?: string | null;

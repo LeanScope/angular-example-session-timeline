@@ -20,6 +20,11 @@
   z-index: 30;
 }
 
+// Nothing in the header (the hub's tiles, before a recording is picked): no empty bar.
+.top:not(:has(button, ds-status)) {
+  display: none;
+}
+
 .sidebar-toggle {
   grid-column: 1;
   justify-self: start;
@@ -43,9 +48,7 @@
     color: var(--color-muted);
     font-size: var(--text-sm);
     font-weight: 600;
-    transition:
-      background var(--motion-fast) var(--ease-standard),
-      color var(--motion-fast) var(--ease-standard);
+    transition: all var(--motion-fast) var(--ease-standard);
   }
 
   > [aria-current='page'] {
@@ -63,7 +66,7 @@
   align-items: center;
 }
 
-// Small screens: the header keeps the icons and drops the words.
+// Small screens: a tighter header.
 @media (max-width: 36rem) {
   .top {
     gap: var(--space-2);
@@ -108,12 +111,6 @@
   }
 }
 
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
 .discussion-view {
   --sidebar-width: 22rem;
   --left-track: minmax(16rem, var(--sidebar-width));
@@ -123,6 +120,10 @@
   grid-template-columns: var(--left-track) minmax(0, 1fr) var(--right-track);
   min-height: 0;
   transition: grid-template-columns var(--motion-base) var(--ease-standard);
+
+  &.away {
+    display: none;
+  }
 
   &.sidebar-closed {
     --left-track: minmax(0, 0);
@@ -179,6 +180,8 @@
 }
 
 .stage {
+  // The floating busy mark (app-busy-line) centres itself in the stage.
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -267,16 +270,6 @@
 }
 
 
-// The Analyse view: the guide on the left, the questions and answers in the rest.
-.discussion-view.analysis {
-  grid-template-columns: var(--left-track) minmax(0, 1fr);
-}
-
-.analysis-main {
-  min-width: 0;
-  min-height: 0;
-}
-
 // Small screen or portrait (DiscussionUiState.compact): the stage only, no sidebars to unfold.
 .discussion-view.compact {
   grid-template-columns: minmax(0, 1fr);
@@ -288,6 +281,68 @@
   .stage {
     padding: var(--space-3);
   }
+}
+
+// The hub and browsing: the session's question alone, centred, without sidebars or view toggles.
+:host(.hub-panel-mode) {
+  .sidebar,
+  .sidebar-toggle,
+  .top-end > [ds-button] {
+    display: none;
+  }
+
+  .discussion-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.hub-recording {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.hub-panel.busy app-recording-tiles {
+  opacity: 0.6;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+// The hub session's question as tiles, in place of the stage.
+.hub-panel {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-4);
+  width: min(64rem, 100%);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-5);
+  overflow: auto;
+
+  app-recording-tiles {
+    justify-self: stretch;
+  }
+
+  .error {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--color-danger, inherit);
+  }
+}
+
+// The session starting, a recording loading, or a start that failed: centred in the stage's room.
+.hub-panel.start-panel {
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  text-align: center;
+}
+
+// A tab whose area the session does not offer yet (`lsArea`): its title says what is missing.
+.tabs > [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 // Player mode (PlayerService.open): the page covers the window in the dark theme

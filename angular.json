@@ -7,7 +7,7 @@
   },
   "newProjectRoot": "projects",
   "projects": {
-    "leanscope-agent-kit-angular-quickstart": {
+    "angular-example-session-timeline": {
       "projectType": "application",
       "schematics": {
         "@schematics/angular:component": {
@@ -64,13 +64,16 @@
           "builder": "@angular/build:dev-server",
           "configurations": {
             "production": {
-              "buildTarget": "leanscope-agent-kit-angular-quickstart:build:production"
+              "buildTarget": "angular-example-session-timeline:build:production"
             },
             "development": {
-              "buildTarget": "leanscope-agent-kit-angular-quickstart:build:development"
+              "buildTarget": "angular-example-session-timeline:build:development"
             }
           },
-          "defaultConfiguration": "development"
+          "defaultConfiguration": "development",
+          "options": {
+            "port": 4201
+          }
         },
         "test": {
           "builder": "@angular/build:unit-test"
