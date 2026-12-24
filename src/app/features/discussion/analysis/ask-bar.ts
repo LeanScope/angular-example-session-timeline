@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, model, output, viewChild } from '@angular/core';
-import { DsButton, DsIcon } from '../../../design-system';
+import { DsButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
 
 /**
  * The question field of the Analyse tab, as the Fragen tab of the mindline data dashboard has it:

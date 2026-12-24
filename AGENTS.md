@@ -10,7 +10,8 @@ app. Help them get from "connected" to "first working MVP screens".
   Server). Use them to find or model a choreo, test-run it, and read the personas and user stories
   behind it.
 - **While the app runs:** the Angular app talks to the **LeanScope Agent Server** REST + SSE API
-  through `LeanScopeSessionService` (`src/app/leanscope/`). The app never calls the MCP servers.
+  through `LeanScopeSessionService` of the library `@leanscope/app-kit-angular` (the **LeanScope
+  App Kit**, installed from npm). The app never calls the MCP servers.
 
 A **choreo** is a LeanScope Scenario that the agent server runs as a conversation between AI
 personas and the user. The app starts a session of one choreo and shows it.
@@ -90,7 +91,7 @@ attach none) with the app's address,
 token launches the app for the signed-in user; opened directly, the app lists the app resources at
 `/apps` after login. `&supportMode=off|reactive|proactive|dev` on that address keeps the agent
 server's support widget on the page for the whole session (anything but `off`); the app carries it
-through every navigation and launch (`docs/apps-contract.md`). `AppAddress` (`src/app/leanscope/app-address.ts`) is the only place that knows
+through every navigation and launch (`docs/apps-contract.md`). `AppAddress` (`@leanscope/app-kit-angular`) is the only place that knows
 this URL scheme; `LeanScopeLaunch` knows which way the app was opened and which repository and
 choreo follow from it. Read the repository through `RepositoryResourcesService` and drive the
 session through `LeanScopeSessionService`, so every way keeps working. A hub choreo enters its
@@ -100,7 +101,7 @@ Contract: `docs/apps-contract.md`; hosting: `docs/hosting-apps.md`.
 ## Session binding
 
 The session is the single source of truth for what a screen shows of it. `LeanScopeSessionBinding`
-(`src/app/leanscope/binding/`, `docs/session-binding.md`) is the one mechanism for that:
+(`@leanscope/app-kit-angular/binding`, `docs/session-binding.md`) is the one mechanism for that:
 
 - Declare with `provideSessionBinding({ areas, slots })` which **area** of the screen stands for
   which choreo (by its `customId`) and which **slot** for which field key. One table per app,
@@ -121,14 +122,17 @@ The session is the single source of truth for what a screen shows of it. `LeanSc
 - Use reactive forms for forms. The `ls-pending-step-form` component renders any pending question
   and is a good start.
 - No UI library is installed. Add one only if the user asks for it.
-- Keep `src/app/leanscope/` generic, so it can be updated from the template later. Put
-  app-specific code in `src/app/features/`.
+- The generic code (session, login, launch, binding, generic UI, design system) is the library
+  `@leanscope/app-kit-angular`. Never edit it under `node_modules/` and never copy it into the app.
+  If it lacks something, say so: the change belongs in its repository
+  (github.com/LeanScope/leanscope-app-kit), and the app then takes the new version.
+  Put app-specific code in `src/app/features/`.
 - Before you say you're done, run `npm test -- --watch=false` and `npm run build`. Both must pass.
 
 ## Agent Server API, in brief
 
-`LeanScopeSessionService` already covers these routes. Read `src/app/leanscope/agent-server.types.ts`
-for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
+`LeanScopeSessionService` already covers these routes. Read the types the library exports
+(`node_modules/@leanscope/app-kit-angular/types/`) for the shapes. Full docs: https://dev.api.agents.leanscope.ai/api/v1/docs
 
 | Call | What it does |
 |---|---|

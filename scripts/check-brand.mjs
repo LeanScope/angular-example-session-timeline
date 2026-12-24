@@ -1,6 +1,6 @@
-// Brand guardrail: keeps the app OEM-brandable. Component code under src/app/features/ and
-// src/app/design-system/ must take colours and fonts from design tokens, never hard-code them.
-// Only src/app/design-system/tokens.scss and the brand packs in public/brands/ may hold raw values.
+// Brand guardrail: keeps the app OEM-brandable. Component code under src/app/features/ must take
+// colours and fonts from design tokens, never hard-code them. Only the tokens of
+// @leanscope/app-kit-angular (styles/tokens) and the brand packs in public/brands/ hold raw values.
 // Runs before the unit tests (npm test).
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -8,8 +8,8 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DIRS = ['src/app/features', 'src/app/design-system'];
-const ALLOWED = new Set(['src/app/design-system/tokens.scss']);
+const DIRS = ['src/app/features'];
+const ALLOWED = new Set();
 const RAW_COLOUR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\boklch\(/;
 const RAW_FONT = /font-family\s*:(?!\s*var\()/;
 

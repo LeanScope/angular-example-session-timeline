@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import type { CanActivateFn } from '@angular/router';
-import { authGuard } from '../../leanscope/auth.guard';
-import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
+import { authGuard } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
 import { APP_ENV } from '../app-env';
 
 /** `?demo=<name>` → a self-contained WebVTT in `public/demo/`. A bare `?demo` is the first. */

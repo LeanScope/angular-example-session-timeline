@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LEANSCOPE_CONFIG, missingConfig } from '../../leanscope/leanscope.config';
+import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
 
 /** Start page: shows whether the app is configured and starts a session. */
 @Component({

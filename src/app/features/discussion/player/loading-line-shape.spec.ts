@@ -1,6 +1,6 @@
 import defaultLine from '../../../../../public/brands/default/busy-line.svg' with { loader: 'text' };
 import mindlineLine from '../../../../../public/brands/mindline/busy-line.svg' with { loader: 'text' };
-import { parseBusyLine } from '../../../design-system/brand.service';
+import { parseBusyLine } from '@leanscope/app-kit-angular/design-system';
 import { buildLoadingLineShape } from './loading-line-shape';
 
 describe('brand busy line', () => {

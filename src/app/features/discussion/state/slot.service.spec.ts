@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import type { PendingQuestion } from '../../../leanscope/agent-server.types';
-import { provideSessionBinding } from '../../../leanscope/binding/session-binding';
+import type { PendingQuestion } from '@leanscope/app-kit-angular';
+import { provideSessionBinding } from '@leanscope/app-kit-angular/binding';
 import { DiscussionUiState } from './discussion-ui.state';
 import { DISCUSSION_BINDING } from './session-areas';
 import { DiscussionService } from './discussion.service';

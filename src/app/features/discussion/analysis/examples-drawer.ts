@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { DsButton, DsIcon } from '../../../design-system';
+import { DsButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
 import { ExampleCards } from './example-cards';
 
 /** "Beispielfragen": the example questions again, above the field, once the welcome screen is gone. */

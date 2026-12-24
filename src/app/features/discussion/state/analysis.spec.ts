@@ -1,8 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { ChoreoStackFrame, PendingQuestion } from '../../../leanscope/agent-server.types';
+import type { ChoreoStackFrame, PendingQuestion } from '@leanscope/app-kit-angular';
 import { AnalysisState, activityLabel, examplesOf, withRecording } from './analysis';
-import { LeanScopeSessionBinding, provideSessionBinding } from '../../../leanscope/binding/session-binding';
+import { LeanScopeSessionBinding, provideSessionBinding } from '@leanscope/app-kit-angular/binding';
 import { DiscussionService } from './discussion.service';
 import { DISCUSSION_BINDING } from './session-areas';
 

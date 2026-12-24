@@ -1,7 +1,7 @@
 import { guideFromMarkdown } from './guide-markdown';
 import { matchQuestions } from './question-match';
 import { MODERATOR_TRAIT } from './actor-traits';
-import { guidsByKey } from '../../../leanscope/repository-resources.service';
+import { guidsByKey } from '@leanscope/app-kit-angular';
 import { RECORDING_QUERY_KEYS, type RecordingQueries } from './recording-queries';
 import {
   INTERVIEW_GUIDE_TYPE,

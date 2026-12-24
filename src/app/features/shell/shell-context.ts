@@ -1,6 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, inject, signal } from '@angular/core';
-import type { DsStatusState } from '../../design-system';
+import type { DsStatusState } from '@leanscope/app-kit-angular/design-system';
 
 /** One step of the breadcrumb after "Home". */
 export interface Crumb {

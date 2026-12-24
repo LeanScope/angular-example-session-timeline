@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output } from '@angular/core';
-import { DsButton, DsIcon, DsRoleBadge, DsSkeleton } from '../../../design-system';
+import { DsButton, DsIcon, DsRoleBadge, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
 import type { Clip, Ocean, Participant, Stimulus, Transcript } from '../model/study.model';
 import { clipAt, lastTurnBy, MODERATOR_ROLE, MODERATOR_TRACK, trackOf } from '../model/transcript-mapper';
 import { BrokenImages } from '../shared/broken-images';

@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { DsButton } from '../../design-system';
-import { BrandService } from '../../design-system/brand.service';
-import type { AppSummary } from '../../leanscope/agent-server.types';
-import { AppsError, LeanScopeAppsService } from '../../leanscope/leanscope-apps.service';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
-import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
-import { appAddressParams, supportModeOf } from '../../leanscope/app-address';
+import { DsButton } from '@leanscope/app-kit-angular/design-system';
+import { BrandService } from '@leanscope/app-kit-angular/design-system';
+import type { AppSummary } from '@leanscope/app-kit-angular';
+import { AppsError, LeanScopeAppsService } from '@leanscope/app-kit-angular';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
+import { appAddressParams, supportModeOf } from '@leanscope/app-kit-angular';
 
 /** The app resources of one repository. */
 interface RepositoryGroup {

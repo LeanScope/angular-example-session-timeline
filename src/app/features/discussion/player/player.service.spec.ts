@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { SpeakMode, SpeakResult, SseFrame } from '../../../leanscope/agent-server.types';
+import type { SpeakMode, SpeakResult, SseFrame } from '@leanscope/app-kit-angular';
 import type { Clip, Transcript } from '../model/study.model';
 import { DiscussionUiState } from '../state/discussion-ui.state';
 import { DiscussionService } from '../state/discussion.service';

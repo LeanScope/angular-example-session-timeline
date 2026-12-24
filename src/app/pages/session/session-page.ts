@@ -7,9 +7,9 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LeanScopeSessionService } from '../../leanscope/leanscope-session.service';
-import { PendingStepForm } from '../../leanscope/ui/pending-step-form';
-import { Transcript } from '../../leanscope/ui/transcript';
+import { LeanScopeSessionService } from '@leanscope/app-kit-angular';
+import { PendingStepForm } from '@leanscope/app-kit-angular/ui';
+import { Transcript } from '@leanscope/app-kit-angular/ui';
 
 const STATE_LABELS = {
   idle: 'Not started',

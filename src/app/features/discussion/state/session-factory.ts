@@ -1,7 +1,7 @@
 import { Injector, type Signal, computed } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { filter, firstValueFrom } from 'rxjs';
-import { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+import { LeanScopeSessionService } from '@leanscope/app-kit-angular';
 
 /**
  * A session of its own. `LeanScopeSessionService` follows one session per instance, and the

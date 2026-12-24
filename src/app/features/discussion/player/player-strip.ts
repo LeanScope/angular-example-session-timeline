@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { DsIcon } from '../../../design-system';
+import { DsIcon } from '@leanscope/app-kit-angular/design-system';
 import { blockAt, type PlacedBlock } from '../model/arrangement';
 import { initialsOf, type Clip, type Participant, type Transcript } from '../model/study.model';
 import { lastTurnBy } from '../model/transcript-mapper';

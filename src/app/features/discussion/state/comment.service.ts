@@ -3,8 +3,8 @@ import {
   STEP_COMMENT_TEXT_MAX,
   type CommentResult,
   type StepComment,
-} from '../../../leanscope/agent-server.types';
-import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+} from '@leanscope/app-kit-angular';
+import type { LeanScopeSessionService } from '@leanscope/app-kit-angular';
 import { DiscussionService } from './discussion.service';
 
 /** The comments of one phrase (a step of the recording), as far as they are read. */

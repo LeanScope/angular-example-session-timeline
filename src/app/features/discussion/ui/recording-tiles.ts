@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { DsButton, DsSkeleton } from '../../../design-system';
+import { DsButton, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
 import { formatStart } from '../model/released-recordings';
 import type { RecordingEntry } from '../model/repository-recording';
 

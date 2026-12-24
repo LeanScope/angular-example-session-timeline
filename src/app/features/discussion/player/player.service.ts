@@ -5,8 +5,8 @@ import type {
   SseFrame,
   TtsAudioEndFrame,
   TtsAudioFrame,
-} from '../../../leanscope/agent-server.types';
-import type { LeanScopeSessionService } from '../../../leanscope/leanscope-session.service';
+} from '@leanscope/app-kit-angular';
+import type { LeanScopeSessionService } from '@leanscope/app-kit-angular';
 import type { Clip } from '../model/study.model';
 import { DiscussionUiState } from '../state/discussion-ui.state';
 import { DiscussionService } from '../state/discussion.service';

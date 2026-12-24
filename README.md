@@ -71,16 +71,14 @@ AGENTS.md, CLAUDE.md           instructions and workflow for coding agents
 src/environments/
   environment.ts               agent server URL, locale (committed); the settings from .env
                                are added at build time
-src/app/leanscope/             the LeanScope client: keep it generic
-  leanscope-session.service.ts   start a session, follow it, answer questions (signals)
-  agent-server.types.ts          request/response and frame types of the Agent Server
-  sse-parser.ts                  reads the SSE event stream
-  answer-fields.ts               turns a question's JSON Schema into form fields
-  binding/session-binding.ts     binds screens two-way to the session (areas, slots)
-  ui/area.directive.ts           [lsArea]: a tab or button that stands for a choreo
-  ui/sync-notice.ts              <ls-sync-notice>: says when the session did not follow
-  ui/transcript.ts               <ls-transcript>: the conversation
-  ui/pending-step-form.ts        <ls-pending-step-form>: the form for the open question
+node_modules/@leanscope/
+  app-kit-angular/             the library the app is built on (its own repository:
+                               github.com/LeanScope/leanscope-app-kit):
+                               session, login, launch, app address       (main entry point)
+                               session binding: areas and slots          (/binding)
+                               <ls-pending-step-form>, <ls-transcript>,
+                               <ls-support-widget>, [lsArea]             (/ui)
+                               ds-button, ds-icon, …, BrandService        (/design-system)
 src/app/pages/                 home and session pages
 src/app/features/              your MVP's screens
 ```
@@ -148,8 +146,8 @@ contract for classic is in
 [docs/apps-contract.md](docs/apps-contract.md), and hosting under one customer domain is in
 [docs/hosting-apps.md](docs/hosting-apps.md).
 
-What the app does with it (`src/app/leanscope/app-address.ts`, `leanscope-launch.service.ts`,
-`app-launcher.service.ts`):
+What the app does with it (`AppAddress`, `LeanScopeLaunch` and `AppLauncher` of
+`@leanscope/app-kit-angular`):
 
 - It takes `sessionToken` out of the address bar before the first navigation. The token stays in
   this tab's sessionStorage, bound to `repo/app`, so a reload still works.

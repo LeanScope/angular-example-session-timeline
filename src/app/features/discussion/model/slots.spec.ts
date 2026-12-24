@@ -1,4 +1,4 @@
-import type { PendingQuestion, Step } from '../../../leanscope/agent-server.types';
+import type { PendingQuestion, Step } from '@leanscope/app-kit-angular';
 import { castFromSlots, personaAnswer, personaChoices } from './slots';
 
 /** One facet behind several slots: only the key tells them apart. */

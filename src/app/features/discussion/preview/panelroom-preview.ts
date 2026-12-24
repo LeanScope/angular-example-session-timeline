@@ -11,7 +11,7 @@ import {
   type Signal,
   viewChild,
 } from '@angular/core';
-import { DsCodePill } from '../../../design-system';
+import { DsCodePill } from '@leanscope/app-kit-angular/design-system';
 import { clipAt, MODERATOR_TRACK } from '../model/transcript-mapper';
 import type { Guide, Participant, Stimulus, Transcript } from '../model/study.model';
 import { BrokenImages } from '../shared/broken-images';

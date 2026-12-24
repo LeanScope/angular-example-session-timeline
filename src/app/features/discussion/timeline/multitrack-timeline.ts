@@ -21,11 +21,11 @@ import {
   type TimelineItem,
   type TimelineOptions,
 } from 'vis-timeline/peer';
-import { DsButton, DsIcon, iconSvg, inkOn } from '../../../design-system';
+import { DsButton, DsIcon, iconSvg, inkOn } from '@leanscope/app-kit-angular/design-system';
 import type { PlacedBlock } from '../model/arrangement';
 import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
-import type { StepComment } from '../../../leanscope/agent-server.types';
+import type { StepComment } from '@leanscope/app-kit-angular';
 import type { Clip, Study, Stimulus, Transcript } from '../model/study.model';
 import { clipAt, clipLabel, MODERATOR_ROLE, MODERATOR_TRACK, trackOf } from '../model/transcript-mapper';
 import type { DropZone } from '../model/drop-zones';

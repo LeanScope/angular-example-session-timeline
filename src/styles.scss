@@ -1,6 +1,6 @@
 // Global styles. All values come from the design tokens; brands override them in
 // public/brands/<id>/brand.css.
-@use './app/design-system/tokens';
+@use '@leanscope/app-kit-angular/styles/tokens';
 @use './app/features/discussion/timeline/multitrack-timeline';
 
 * {

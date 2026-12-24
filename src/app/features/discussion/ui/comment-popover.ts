@@ -13,8 +13,8 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { DsButton, DsIcon } from '../../../design-system';
-import { STEP_COMMENT_TEXT_MAX } from '../../../leanscope/agent-server.types';
+import { DsButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
+import { STEP_COMMENT_TEXT_MAX } from '@leanscope/app-kit-angular';
 import { CommentService } from '../state/comment.service';
 
 /** Room the popover keeps from the viewport's edges (px). */

@@ -83,7 +83,7 @@ The server opens the app at its page, with the app's address as query parameters
   The widget's behaviors per mode need agent server 0.206.0, the app resource parameter 0.207.0; an
   older widget ignores the parameter.
 
-The one place that knows this scheme: `src/app/leanscope/app-address.ts`.
+The one place that knows this scheme: `AppAddress` in `@leanscope/app-kit-angular`.
 
 ## 3. List, launch, reset
 

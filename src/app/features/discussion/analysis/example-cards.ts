@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { DsIcon } from '../../../design-system';
+import { DsIcon } from '@leanscope/app-kit-angular/design-system';
 
 /** Example questions as cards; a click puts the question into the field. On the welcome screen and in the drawer. */
 @Component({

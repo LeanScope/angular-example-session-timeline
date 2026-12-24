@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, type LeanScopeConfig } from '../../../leanscope/leanscope.config';
-import { LeanScopeAuthService } from '../../../leanscope/leanscope-auth.service';
-import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
+import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH, type LeanScopeConfig } from '@leanscope/app-kit-angular';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
 import { DiscussionService } from './discussion.service';
 import { StudyStore } from './study.store';
 

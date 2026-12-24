@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
-import { DsIcon, DsStatus } from '../../design-system';
-import { BrandService } from '../../design-system/brand.service';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
+import { DsIcon, DsStatus } from '@leanscope/app-kit-angular/design-system';
+import { BrandService } from '@leanscope/app-kit-angular/design-system';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
 import { ShellContext } from './shell-context';
 
 /**

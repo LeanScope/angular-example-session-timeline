@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { LeanScopeSessionBinding, SessionBindingConfig, SessionStuck } from '../../../leanscope/binding/session-binding';
+import type { LeanScopeSessionBinding, SessionBindingConfig, SessionStuck } from '@leanscope/app-kit-angular/binding';
 import { SLOT_PLACES, type SlotPlace } from '../model/slots';
 import { DiscussionService } from './discussion.service';
 

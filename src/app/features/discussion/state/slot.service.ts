@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import { answerFields } from '../../../leanscope/answer-fields';
-import { LeanScopeSessionBinding, type Encode } from '../../../leanscope/binding/session-binding';
+import { answerFields } from '@leanscope/app-kit-angular';
+import { LeanScopeSessionBinding, type Encode } from '@leanscope/app-kit-angular/binding';
 import { SLOT_PLACES, placeId, type SlotPlace } from '../model/slots';
 import { DiscussionUiState } from './discussion-ui.state';
 import { askedPlaceOf } from './session-areas';

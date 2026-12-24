@@ -10,7 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { DsCodePill, DsIcon, DsSkeleton } from '../../../design-system';
+import { DsCodePill, DsIcon, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
 import {
   initialsOf,
   type Guide,

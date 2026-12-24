@@ -6,8 +6,8 @@ import {
   type ActivatedRouteSnapshot,
   type RouterStateSnapshot,
 } from '@angular/router';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
-import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
 import { APP_ENV, EMPTY_APP_ENV } from '../app-env';
 import { demoNameOf, demoOrAuthGuard } from './demo';
 
