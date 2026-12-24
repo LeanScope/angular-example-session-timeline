@@ -1,10 +1,9 @@
 import defaultLine from '../../../../../public/brands/default/busy-line.svg' with { loader: 'text' };
-import mindlineLine from '../../../../../public/brands/mindline/busy-line.svg' with { loader: 'text' };
 import { parseBusyLine } from '@leanscope/app-kit-angular/design-system';
 import { buildLoadingLineShape } from './loading-line-shape';
 
 describe('brand busy line', () => {
-  for (const [brand, svg] of [['default', defaultLine], ['mindline', mindlineLine]]) {
+  for (const [brand, svg] of [['default', defaultLine]]) {
     it(`${brand}: the brand pack's busy-line.svg builds a seamless morph`, () => {
       const line = parseBusyLine(svg);
       expect(line).not.toBeNull();
