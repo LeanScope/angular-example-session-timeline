@@ -1,4 +1,4 @@
-import type { ActorRef, Step } from '../../../leanscope/agent-server.types';
+import type { ActorRef, Step } from '@leanscope/app-kit-angular';
 import { castFromSession } from './cast';
 
 const step = (guid: string, actor: string, line: string, extra: Partial<Step> = {}): Step => ({

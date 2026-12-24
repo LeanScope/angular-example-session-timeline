@@ -100,7 +100,7 @@ const APP_SETTINGS = [
 ];
 
 /**
- * The app settings, in the shape of `LeanScopeEnv` (src/app/leanscope/leanscope.config.ts).
+ * The app settings, in the shape of `LeanScopeEnv` (`@leanscope/app-kit-angular`).
  * Reads APP_SETTINGS names only: a token or key in `.env` never gets in here.
  */
 export function appValues(env = readAppEnv()) {

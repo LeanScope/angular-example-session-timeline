@@ -1,4 +1,4 @@
-import type { Step } from '../../../leanscope/agent-server.types';
+import type { Step } from '@leanscope/app-kit-angular';
 import type { Participant } from './study.model';
 import { clipAt, clipLabel, MODERATOR_TRACK, nextTurnOf, speakingSeconds, summaryTitle, toTranscript } from './transcript-mapper';
 

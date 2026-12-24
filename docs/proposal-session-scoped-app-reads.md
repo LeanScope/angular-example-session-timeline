@@ -109,7 +109,7 @@ choreos without a guid in `.env`, a linked Scenario would need a key too: its `c
 
 ## The app side, for reference
 
-- `RepositoryResourcesService` (`src/app/leanscope/`): `linked()`, `guidsOf(keys)` and `run()`, all
+- `RepositoryResourcesService` (`@leanscope/app-kit-angular`): `linked()`, `guidsOf(keys)` and `run()`, all
   through `LeanScopeLaunch.session()`. There is no login path any more.
 - `LeanScopeLaunch.adopt(controllerUrl)`: the entry session the app created itself when the user
   is signed in.

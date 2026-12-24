@@ -10,9 +10,9 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { DsButton } from '../../design-system';
-import { BrandService } from '../../design-system/brand.service';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
+import { DsButton } from '@leanscope/app-kit-angular/design-system';
+import { BrandService } from '@leanscope/app-kit-angular/design-system';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
 
 /**
  * Sign-in with the user's LeanScope account. On success it goes on to `returnUrl` (set by

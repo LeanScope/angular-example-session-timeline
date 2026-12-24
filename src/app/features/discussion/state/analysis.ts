@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
-import type { AnswerPropertySchema } from '../../../leanscope/agent-server.types';
-import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
+import type { AnswerPropertySchema } from '@leanscope/app-kit-angular';
+import { LeanScopeSessionBinding } from '@leanscope/app-kit-angular/binding';
 import { analysisExchanges, answerAfter, recordingNoteOf } from './analysis-exchanges';
 import { QUESTION_SLOT, recordingOf } from './session-areas';
 

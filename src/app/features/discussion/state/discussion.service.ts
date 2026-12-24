@@ -9,11 +9,11 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { LeanScopeLaunch } from '../../../leanscope/leanscope-launch.service';
-import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
+import { LEANSCOPE_CONFIG } from '@leanscope/app-kit-angular';
 import { castFromSession } from '../model/cast';
 import { withPortrait } from '../model/portrait-match';
-import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
+import { LeanScopeSessionBinding } from '@leanscope/app-kit-angular/binding';
 import {
   castFromSlots,
   personaAnswer,

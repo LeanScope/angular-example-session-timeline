@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { AppShell } from './app-shell';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
 import { ShellContext } from './shell-context';
 
 async function render(embedded: boolean) {

@@ -1,4 +1,4 @@
-import type { Step } from '../../../leanscope/agent-server.types';
+import type { Step } from '@leanscope/app-kit-angular';
 import { spokenTextOf } from './step-line';
 import type { Clip, Participant, QuestionBadge, Transcript } from './study.model';
 

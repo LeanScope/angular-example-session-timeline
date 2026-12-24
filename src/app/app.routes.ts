@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
 import { AppShell } from './features/shell/app-shell';
-import { authGuard } from './leanscope/auth.guard';
+import { authGuard } from '@leanscope/app-kit-angular';
 import { entryGuard } from './features/launch/entry.guard';
 
 export const routes: Routes = [

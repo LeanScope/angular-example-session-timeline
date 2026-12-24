@@ -1,4 +1,4 @@
-import type { Step } from '../../../leanscope/agent-server.types';
+import type { Step } from '@leanscope/app-kit-angular';
 
 /** One question asked in the analysis, read from the session's steps, with its answer once it came. */
 export interface AnalysisExchange {

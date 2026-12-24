@@ -13,8 +13,8 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
-import { DsButton, DsIcon, DsMarkdown, DsSkeleton } from '../../../design-system';
-import { LeanScopeSessionBinding } from '../../../leanscope/binding/session-binding';
+import { DsButton, DsIcon, DsMarkdown, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
+import { LeanScopeSessionBinding } from '@leanscope/app-kit-angular/binding';
 import { LoadingLine } from '../player/loading-line';
 import { AnalysisState } from '../state/analysis';
 import { QUESTION_SLOT } from '../state/session-areas';

@@ -1,4 +1,4 @@
-import type { DsStatusState } from '../../design-system/components/status';
+import type { DsStatusState } from '@leanscope/app-kit-angular/design-system';
 
 /** What the header LED of the discussion page is made of. */
 export interface StatusInputs {

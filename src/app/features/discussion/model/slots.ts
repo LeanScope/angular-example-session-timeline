@@ -2,7 +2,7 @@ import type {
   AnswerPropertySchema,
   PendingQuestion,
   Step,
-} from '../../../leanscope/agent-server.types';
+} from '@leanscope/app-kit-angular';
 import type { DropZone } from './drop-zones';
 
 /** Who the cast slots fill. */

@@ -7,7 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { BrandService } from '../../../design-system/brand.service';
+import { BrandService } from '@leanscope/app-kit-angular/design-system';
 import { buildLoadingLineShape, type LoadingLineShape } from './loading-line-shape';
 
 /** One morph per line: every busy indicator of a brand shares it. */

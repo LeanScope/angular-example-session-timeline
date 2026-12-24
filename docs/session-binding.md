@@ -4,7 +4,7 @@ An app that shows a LeanScope session has two places that can disagree: the scre
 player, a picked item) and the session (the choreo it runs, the answers it holds). The session
 binding keeps them together, with one rule: **the session is the single source of truth.**
 
-It lives in `src/app/leanscope/binding/` and is generic: every app built on this template uses
+It lives in `@leanscope/app-kit-angular/binding` and is generic: every app built on this template uses
 the same mechanism. An app only declares which of its screens stands for which choreo, and which
 of its values stands for which answer.
 
@@ -95,7 +95,7 @@ follows.
 `set()` and `enter()` return a promise of what became of them: `taken`, `refused` (see
 `stuck()`), `replaced` by a later destination, or `dropped` because the session is over.
 
-Two ready-made pieces in `src/app/leanscope/ui/`:
+Two ready-made pieces in `@leanscope/app-kit-angular/ui`:
 
 ```html
 <nav>

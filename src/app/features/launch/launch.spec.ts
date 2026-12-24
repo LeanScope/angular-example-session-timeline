@@ -7,10 +7,10 @@ import {
   type ActivatedRouteSnapshot,
   type RouterStateSnapshot,
 } from '@angular/router';
-import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from '../../leanscope/leanscope.config';
-import { LeanScopeAuthService } from '../../leanscope/leanscope-auth.service';
-import { LeanScopeLaunch } from '../../leanscope/leanscope-launch.service';
-import { LeanScopeAppsService } from '../../leanscope/leanscope-apps.service';
+import { LEANSCOPE_CONFIG, LEANSCOPE_FETCH } from '@leanscope/app-kit-angular';
+import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
+import { LeanScopeAppsService } from '@leanscope/app-kit-angular';
 import { APP_ENV, EMPTY_APP_ENV } from '../app-env';
 import { entryGuard } from './entry.guard';
 import { LaunchPage } from './launch-page';

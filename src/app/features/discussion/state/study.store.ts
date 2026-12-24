@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { LEANSCOPE_CONFIG } from '../../../leanscope/leanscope.config';
+import { LEANSCOPE_CONFIG } from '@leanscope/app-kit-angular';
 import { withPortrait } from '../model/portrait-match';
 import { EMPTY_STUDY, type Study, type Stimulus } from '../model/study.model';
 

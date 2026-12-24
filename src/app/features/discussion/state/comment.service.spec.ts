@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import type { CommentResult, StepComment } from '../../../leanscope/agent-server.types';
+import type { CommentResult, StepComment } from '@leanscope/app-kit-angular';
 import { CommentService } from './comment.service';
 import { DiscussionService } from './discussion.service';
 

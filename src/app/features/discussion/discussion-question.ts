@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { LeanScopeSessionService } from '../../leanscope/leanscope-session.service';
-import { PendingStepForm } from '../../leanscope/ui/pending-step-form';
+import { LeanScopeSessionService } from '@leanscope/app-kit-angular';
+import { PendingStepForm } from '@leanscope/app-kit-angular/ui';
 import { DiscussionService } from './state/discussion.service';
 
 /**

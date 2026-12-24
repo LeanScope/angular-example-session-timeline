@@ -4,7 +4,7 @@
 //
 // Coding agents: you may edit this file. Never open, print or edit `.env`.
 
-import type { LeanScopeConfig, LeanScopeEnv } from '../app/leanscope/leanscope.config';
+import type { LeanScopeConfig, LeanScopeEnv } from '@leanscope/app-kit-angular';
 import { EMPTY_APP_ENV, type AppEnv } from '../app/features/app-env';
 
 /**
