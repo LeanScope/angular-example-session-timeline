@@ -1,5 +1,26 @@
 # Release notes
 
+## 0.24.0 — 2026-12-24
+
+The app gets ready to live in a repository of several apps, each on its own subdomain.
+
+- **One subdomain per app.** `npm run build` now builds for `/` and lays the app out in
+  `dist/site`. The path layout (`/<name>/`, several apps behind one proxying domain) is still
+  there, behind the new setting `APP_BASE_PATH`. `APP_NAME` no longer decides the path; it is
+  only the name of the app resources the app runs. `netlify.toml` sets
+  `APP_BASE_PATH = "group-discussion"`, so the site deployed today does not move.
+  `docs/hosting-apps.md` is rewritten for subdomains (SPA fallback, frame header, login redirect
+  URLs, S3 + CloudFront next to Netlify).
+- **Its own dev port: 4201** (`angular.json`), so it runs next to the quickstart template (4200)
+  and the data dashboard (4202). A theme whose `uiBaseUrl` says `http://localhost:4200/` has to
+  be changed.
+- **Its own name.** The package and the Angular project are called
+  `angular-example-session-timeline` instead of `leanscope-agent-kit-angular-quickstart`; the
+  build output is `dist/angular-example-session-timeline/`.
+- **Brand packs from outside.** `.gitignore` ignores every folder under `public/brands/` but
+  `default` and `centigrade`, so a customer's brand kit can be linked in from its own repository
+  without showing up as a change here. The `mindline` pack stays until that repository holds it.
+
 ## 0.23.6 — 2026-12-23
 
 - Fix: "Zum nächsten Kommentar" skipped a comment at the cursor, so a comment at 0:00 could not

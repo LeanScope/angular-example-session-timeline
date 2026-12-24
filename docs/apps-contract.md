@@ -1,7 +1,7 @@
 # Custom Agentic Session Apps: contract for LeanScope classic
 
 A **Custom Agentic Session App** ("app") is a web app built on a LeanScope choreo, deployed on a
-customer's own domain, for example `https://mindline.centigrade.de/group-discussion/`. LeanScope
+customer's own domain, for example `https://group-discussion.mindline.centigrade.de/`. LeanScope
 classic installs an app as a resource in a repository, shows one tile per installed app on its
 home screen, and opens the app with a running session. No login token ever goes into a URL.
 
@@ -35,7 +35,7 @@ Everything else stays where it already is. Do not copy it onto the app resource:
   Theme (`REFERENCES`). In the app's session it is the theme of every choreo and step that has no
   theme of its own, the hub's tasks included. Its edge's overrides are the app's own: set the page
   there.
-- **The page** is that theme's `uiBaseUrl` (e.g. `https://mindline.centigrade.de/group-discussion/`),
+- **The page** is that theme's `uiBaseUrl` (e.g. `https://group-discussion.mindline.centigrade.de/`),
   used verbatim: no path is appended. A running choreo whose own theme states a `uiBaseUrl` opens
   there instead; one whose theme states none (empty or `none`) keeps the app's page. Without either
   the session opens in the agent server's own UI. A hub app leaves its choreos without a theme.

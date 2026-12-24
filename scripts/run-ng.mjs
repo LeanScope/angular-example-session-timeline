@@ -10,10 +10,11 @@
 // `--demo <name>` (as in `npm run demo stadtwerke`) lays `demos/<name>/.env` over `.env` and makes
 // the app open that demo (APP_DEMO). Only that one repository's values reach the bundle.
 //
-// `build` (not `--watch`) builds the app for its path `/<APP_NAME>/` (default group-discussion):
-// it sets the base href and lays the result out as dist/site/<APP_NAME>/, plus a Netlify
-// `_redirects` for that path. Several apps can then share one customer domain, one path each
-// (docs/hosting-apps.md). `npm start` keeps serving at `/`.
+// `build` (not `--watch`) lays the result out in dist/site, with a Netlify `_redirects` for
+// client-side routing. By default the app lives at `/`: one app per (sub)domain
+// (docs/hosting-apps.md). With APP_BASE_PATH set (e.g. `group-discussion`) it is built for the
+// path `/<APP_BASE_PATH>/` instead (base href, dist/site/<APP_BASE_PATH>/), so several apps can
+// share one domain, one path each. `npm start` always serves at `/` (port: angular.json).
 
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watchFile, writeFileSync } from 'node:fs';
@@ -90,19 +91,18 @@ const rest = demoAt >= 0 ? args.filter((_, i) => i !== demoAt && i !== demoAt + 
 const usesEnv = command === 'serve' || command === 'build';
 /** A deployable build: laid out under the app's path (see the header). */
 const deployable = command === 'build' && !rest.includes('--watch');
-const DEFAULT_APP_NAME = 'group-discussion';
 
-/** APP_NAME, checked: it becomes a URL path segment. */
-function appNameOf(env) {
-  const name = (env['APP_NAME'] ?? '').trim().toLowerCase() || DEFAULT_APP_NAME;
-  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
-    console.error(`APP_NAME "${name}" is no path segment: use lowercase letters, digits and dashes.`);
+/** APP_BASE_PATH without its slashes, checked: one URL path segment, or '' for the root. */
+function basePathOf(env) {
+  const path = (env['APP_BASE_PATH'] ?? '').trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+  if (path && !/^[a-z0-9][a-z0-9-]*$/.test(path)) {
+    console.error(`APP_BASE_PATH "${path}" is no path segment: use lowercase letters, digits and dashes.`);
     process.exit(1);
   }
-  return name;
+  return path;
 }
 
-let appName = DEFAULT_APP_NAME;
+let basePath = '';
 
 function ngArgs() {
   if (!usesEnv) return [ng, command, ...rest];
@@ -111,8 +111,8 @@ function ngArgs() {
   if (demo) console.log(`Demo "${demo}": ${demoEnvFile(demo)} laid over .env.`);
   const args = [ng, command, ...rest, '--define', `LEANSCOPE_ENV=${JSON.stringify(appValues(env))}`];
   if (deployable) {
-    appName = appNameOf(env);
-    if (!rest.some((arg) => arg.startsWith('--base-href'))) args.push('--base-href', `/${appName}/`);
+    basePath = basePathOf(env);
+    if (basePath && !rest.some((arg) => arg.startsWith('--base-href'))) args.push('--base-href', `/${basePath}/`);
   }
   return args;
 }
@@ -125,19 +125,20 @@ function browserOutput() {
 }
 
 /**
- * dist/site/<name>/ (the app) and dist/site/_redirects: `/` and `/<name>` lead to `/<name>/`, and
- * every path under it that is not a file is the app (client-side routing).
+ * dist/site (the folder to publish) and its `_redirects`. Without a path the app is the site:
+ * every path that is not a file is the app (client-side routing). With one, the app is in
+ * dist/site/<path>/, and `/` and `/<path>` lead to `/<path>/`.
  */
-function layOutSite(name) {
+function layOutSite(path) {
   const site = join(root, 'dist', 'site');
   rmSync(site, { recursive: true, force: true });
   mkdirSync(site, { recursive: true });
-  cpSync(browserOutput(), join(site, name), { recursive: true });
-  writeFileSync(
-    join(site, '_redirects'),
-    [`/ /${name}/ 302`, `/${name} /${name}/ 301`, `/${name}/* /${name}/index.html 200`, ''].join('\n'),
-  );
-  console.log(`Laid out for /${name}/ in dist/site (publish that folder).`);
+  cpSync(browserOutput(), path ? join(site, path) : site, { recursive: true });
+  const rules = path
+    ? [`/ /${path}/ 302`, `/${path} /${path}/ 301`, `/${path}/* /${path}/index.html 200`]
+    : ['/* /index.html 200'];
+  writeFileSync(join(site, '_redirects'), [...rules, ''].join('\n'));
+  console.log(`Laid out for /${path ? `${path}/` : ''} in dist/site (publish that folder).`);
 }
 
 let child;
@@ -151,7 +152,7 @@ function run() {
       run();
       return;
     }
-    if (code === 0 && deployable) layOutSite(appName);
+    if (code === 0 && deployable) layOutSite(basePath);
     process.exit(code ?? (signal ? 1 : 0));
   });
 }

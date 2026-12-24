@@ -56,7 +56,7 @@ conversation and renders a form for each question. Your MVP screens go on top of
    3. test-run it
    4. propose screens
    5. build them
-6. **Run:** `npm start`, then open http://localhost:4200, sign in with your LeanScope account
+6. **Run:** `npm start`, then open http://localhost:4201, sign in with your LeanScope account
    and click **Start session**. Saving `.env`
    while it runs restarts the dev server with the new values.
 
@@ -169,11 +169,11 @@ and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
 
 The agent server's `run-choreo` plugin can open this app instead of its own UI:
 
-1. In LeanScope, set the theme's `uiBaseUrl` parameter to `http://localhost:4200/`.
+1. In LeanScope, set the theme's `uiBaseUrl` parameter to `http://localhost:4201/`.
 2. Run `npm start`.
 3. Run the choreo from LeanScope Classic.
 
-The plugin creates the session itself and opens `http://localhost:4200/?sessionToken=<token>`.
+The plugin creates the session itself and opens `http://localhost:4201/?sessionToken=<token>`.
 The discussion page then
 calls `session.attach(token)` instead of `start()` and opens the session's start gate. Attaching
 needs no login and no choreo guid: the session token authorizes every session route.
@@ -279,7 +279,7 @@ The "Analyse" tab removed in 0.16.0 has not come back.
 
 | Command | What it does |
 |---|---|
-| `npm start` | Dev server on http://localhost:4200 |
+| `npm start` | Dev server on http://localhost:4201 |
 | `npm test -- --watch=false` | Unit tests (Vitest) |
 | `npm run build` | Production build into `dist/` |
 | `npm run check:token` | Asks LeanScope whether your coding agent's token in `.env` is accepted and which repository it opens (never prints it) |
@@ -299,8 +299,8 @@ What is compiled into the JavaScript the browser loads (repository id, choreo gu
 URL and anon key) is public by nature, so the app can be deployed as a static site.
 
 - **Netlify:** `netlify.toml` has the build and the exemptions for Netlify's secrets scan. The
-  build lays the app out under `/<APP_NAME>/` (`dist/site`, with its `_redirects`), so several
-  apps can share one customer domain (docs/hosting-apps.md). Only LeanScope may frame the app
+  build lays the app out in `dist/site` with its `_redirects`: at `/` for a (sub)domain of its
+  own, or under `/<APP_BASE_PATH>/` when several apps share one domain (docs/hosting-apps.md). Only LeanScope may frame the app
   (`frame-ancestors`). Set the names from the first part of `.env.example` as environment
   variables of the site. Never set a token or an LLM key there.
 - Every signed-in member of the repository spends the agent server's keys, not their own.

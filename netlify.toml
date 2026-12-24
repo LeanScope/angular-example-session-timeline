@@ -9,17 +9,19 @@
 
 [build]
   command = "npm run build"
-  # scripts/run-ng.mjs lays the build out as dist/site/<APP_NAME>/ with a `_redirects` file:
-  # the app lives under /<APP_NAME>/ (default /group-discussion/), so one customer domain can
-  # proxy several apps, one path each (docs/hosting-apps.md).
+  # scripts/run-ng.mjs lays the build out in dist/site with a `_redirects` file: at `/`, or under
+  # /<APP_BASE_PATH>/ when that is set (docs/hosting-apps.md).
   publish = "dist/site"
 
 [build.environment]
+  # This site still serves the app under /group-discussion/ behind a proxying customer domain.
+  # Remove the line once the app has its own subdomain (and update the theme's uiBaseUrl).
+  APP_BASE_PATH = "group-discussion"
   # The app settings are not secrets, and all of them end up in the browser bundle on purpose.
   # Netlify's secrets scan fails a deploy when it finds the value of a variable marked as secret
   # in the build output; these names are exempt. Keep the list in step with APP_SETTINGS in
   # scripts/sync-env.mjs.
-  SECRETS_SCAN_OMIT_KEYS = "LEANSCOPE_CHOREO_SCENARIO_GUID,LEANSCOPE_REPOSITORY_ID,LEANSCOPE_SUPABASE_URL,LEANSCOPE_SUPABASE_ANON_KEY,LEANSCOPE_AGENT_SERVER_URL,APP_NAME,APP_DEMO,APP_BRAND"
+  SECRETS_SCAN_OMIT_KEYS = "LEANSCOPE_CHOREO_SCENARIO_GUID,LEANSCOPE_REPOSITORY_ID,LEANSCOPE_SUPABASE_URL,LEANSCOPE_SUPABASE_ANON_KEY,LEANSCOPE_AGENT_SERVER_URL,APP_NAME,APP_BASE_PATH,APP_DEMO,APP_BRAND"
 
 # Client-side routing lives in dist/site/_redirects, written by the build for the app's path.
 

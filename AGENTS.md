@@ -45,7 +45,7 @@ you're on.
    `src/app/app.routes.ts`. Drive the session through `LeanScopeSessionService`, and bind every
    screen that stands for a part of the session through the session binding (see "Session
    binding"). Then run
-   `npm start` and ask the user to try it at http://localhost:4200.
+   `npm start` and ask the user to try it at http://localhost:4201.
 7. **Optional: a worker.** If a choreo step needs the user's own code to run on the server side
    (call an API, compute something), use the `write-a-worker` skill and put the worker in
    `leanscope-worker/`.

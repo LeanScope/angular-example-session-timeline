@@ -3,8 +3,7 @@ import { InjectionToken } from '@angular/core';
 /** App settings from `.env` that are not part of the generic LeanScope client. */
 export interface AppEnv {
   /**
-   * The app's name (APP_NAME): the path it is deployed under (`/<name>/`) and the `name` of the
-   * app resources it runs (Custom Agentic Session Apps, see docs/apps-contract.md).
+   * The app's name (APP_NAME): the `name` of the app resources it runs (Custom Agentic Session Apps, see docs/apps-contract.md).
    * Empty means `group-discussion`.
    */
   name: string;

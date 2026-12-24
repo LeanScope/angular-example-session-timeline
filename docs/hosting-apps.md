@@ -1,72 +1,87 @@
 # Hosting apps on a customer domain
 
-Each Custom Agentic Session App (see [apps-contract.md](apps-contract.md)) lives under its own path
-on the customer's domain:
+Each Custom Agentic Session App (see [apps-contract.md](apps-contract.md)) gets a subdomain of its
+own on the customer's domain:
 
 ```
-https://mindline.centigrade.de/group-discussion/     ← this app (APP_NAME=group-discussion)
-https://mindline.centigrade.de/other-app/            ← another app
+https://group-discussion.mindline.centigrade.de/     ← this app
+https://data-dashboard.mindline.centigrade.de/       ← another app
 ```
+
+LeanScope points at each app on its own (the `uiBaseUrl` of the app's theme), and each app is
+built, deployed and rolled back on its own.
 
 ## This app's build
 
-`npm run build` builds the app for its path `/<APP_NAME>/` (default `group-discussion`):
+`npm run build` builds the app for `/` and lays out the folder to publish:
 
-- base href `/<APP_NAME>/`
-- the files in `dist/site/<APP_NAME>/`
-- `dist/site/_redirects`: `/` → `/<APP_NAME>/`, and every path under `/<APP_NAME>/` that is no file
-  serves the app (client-side routing)
+- the files in `dist/site/`
+- `dist/site/_redirects` (Netlify): every path that is no file serves the app (client-side routing)
 
-`netlify.toml` publishes `dist/site`. The app's own Netlify site (e.g.
-`group-discussion-mindline.netlify.app`) therefore serves the app at `/group-discussion/`, exactly
-where the customer domain shows it.
+Set the build's environment variables as `.env.example` lists them. For a deployment that runs app
+resources, leave `LEANSCOPE_CHOREO_SCENARIO_GUID` and `LEANSCOPE_REPOSITORY_ID` empty: the session
+tells the app its repository and choreo.
 
-Set the build's environment variables in Netlify as `.env.example` lists them. For a deployment
-that runs app resources, leave `LEANSCOPE_CHOREO_SCENARIO_GUID` and `LEANSCOPE_REPOSITORY_ID` empty:
-the session tells the app its repository and choreo.
+## The host
 
-## The customer domain
+Any static host works. It has to do three things:
 
-The customer domain is a small Netlify site of its own that only proxies, one rule per app. Its
-`netlify.toml`:
+- **Serve `dist/site`** on the app's subdomain (DNS: a `CNAME` to the host).
+- **Fall back to `index.html`** for a path that is no file. Netlify reads `_redirects`; on
+  S3 + CloudFront, set the distribution's error responses for 403 and 404 to `/index.html` with
+  status 200.
+- **Send `Content-Security-Policy: frame-ancestors 'self' https://*.leanscope.ai`**, so only
+  LeanScope may show the app in a frame (an app resource with `openIn = embedded`). `netlify.toml`
+  sets it; on CloudFront it is a response headers policy.
+
+Also add the subdomain to the redirect URLs of the LeanScope login (Supabase). A login is stored
+per origin: someone who opens two apps directly signs in once in each. Launched from LeanScope, an
+app gets its session with the address and asks for no login.
+
+## Several apps under one domain, one path each
+
+Set `APP_BASE_PATH` (e.g. `group-discussion`) and the build is made for that path instead:
+
+- base href `/<APP_BASE_PATH>/`
+- the files in `dist/site/<APP_BASE_PATH>/`
+- `_redirects`: `/` → `/<APP_BASE_PATH>/`, and every path under it that is no file serves the app
+
+The customer domain is then a small site of its own that only proxies, one rule per app
+(Netlify; nginx or Cloudflare work the same way: forward `/<path>/*` unchanged to the app's host):
 
 ```toml
-[build]
-  publish = "public"   # may hold a landing page, or nothing
-
 [[redirects]]
   from = "/group-discussion/*"
   to = "https://group-discussion-mindline.netlify.app/group-discussion/:splat"
   status = 200
   force = true
-
-# One block per further app:
-# [[redirects]]
-#   from = "/other-app/*"
-#   to = "https://other-app-mindline.netlify.app/other-app/:splat"
-#   status = 200
-#   force = true
 ```
 
-DNS: point `mindline.centigrade.de` at that proxy site (a `CNAME` to its `*.netlify.app` name)
-and add the domain in its Netlify settings, which also issues the certificate.
-
-Any other reverse proxy (nginx, Cloudflare) works the same way: forward `/<name>/*` unchanged to the
-app's host.
+`netlify.toml` in this repository still sets `APP_BASE_PATH = "group-discussion"` for the site
+that is deployed this way today.
 
 ## LeanScope
 
 - The app resource's theme edge (app →REFERENCES→ Theme) gets
-  `uiBaseUrl = https://mindline.centigrade.de/group-discussion/`: the app's page, used verbatim.
-  The app's choreos attach no theme of their own (agent server 0.208.0). The agent server adds only query parameters
-  (`?repo=…&app=…&choreo=…&sessionToken=…`, see [apps-contract.md](apps-contract.md)), so
-  `APP_NAME` is just where the build lives, not something the server needs to know.
+  `uiBaseUrl = https://group-discussion.mindline.centigrade.de/`: the app's page, used verbatim.
+  The app's choreos attach no theme of their own (agent server 0.208.0). The agent server adds only
+  query parameters (`?repo=…&app=…&choreo=…&sessionToken=…`, see
+  [apps-contract.md](apps-contract.md)).
 - Every signed-in member of a repository who opens an app spends the agent server's LLM keys, not
   their own.
 
 ## Local development
 
-`npm start` serves the app at `http://localhost:4200/`. Set the `uiBaseUrl` on the app's theme edge
-to `http://localhost:4200/`, and a launch of the app from LeanScope comes back to the dev server.
-Note that this redirects every launch of that app, for everyone, until it is set back. A choreo run
+`npm start` serves the app at `http://localhost:4201/`. The port is fixed (`angular.json`), and
+every app has its own, so several run side by side:
+
+| App | Port |
+|---|---|
+| quickstart template | 4200 |
+| this app (group discussion) | 4201 |
+| data dashboard | 4202 |
+
+To launch the local app from LeanScope, don't point the production app resource at it: its
+`uiBaseUrl` redirects every launch, for everyone. Install the app a second time as a resource
+"… (dev)" whose theme has `uiBaseUrl = http://localhost:4201/`, and launch that one. A choreo run
 on its own (not as an app) still takes the `uiBaseUrl` of its own theme edge.
