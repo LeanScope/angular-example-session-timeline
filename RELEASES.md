@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.25.1 — 2026-12-24
+
+- **The Mindline brand pack is no longer in this repository.** A customer's brand kit lives with
+  the customer's deployment and is laid over the app there (`public/brands/<id>/`, ignored by
+  git here). The packs of this repository are `default` and `centigrade`. A build with
+  `APP_BRAND=mindline` that has no such pack falls back to `default`.
+- The app installs `@leanscope/app-kit-angular` 1.0.0-rc.1. One change shows: a session whose
+  event stream closes without the server announcing the end now ends as `connection-closed`
+  instead of `terminal`.
+
 ## 0.25.0 — 2026-12-24
 
 - **The app runs on the library `@leanscope/app-kit-angular`** (1.0.0-rc.0, from
