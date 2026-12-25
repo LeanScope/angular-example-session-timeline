@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.25.4 — 2026-12-25
+
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.4. The
+  library's question field can now show what a question refers to and take a drop; the Analyse
+  tab uses neither, so nothing changes here.
+
 ## 0.25.3 — 2026-12-25
 
 - **The Analyse tab's chat parts come from the library.** The question field, the example cards,
