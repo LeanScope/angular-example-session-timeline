@@ -13,14 +13,11 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
-import { DsButton, DsIcon, DsMarkdown, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
+import { LsChatComposer, LsChatExamples, LsChatExamplesDrawer } from '@leanscope/app-kit-angular/chat';
+import { DsButton, DsIcon, DsLoadingLine, DsMarkdown, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
 import { LeanScopeSessionBinding } from '@leanscope/app-kit-angular/binding';
-import { LoadingLine } from '../player/loading-line';
 import { AnalysisState } from '../state/analysis';
 import { QUESTION_SLOT } from '../state/session-areas';
-import { AskBar } from './ask-bar';
-import { ExampleCards } from './example-cards';
-import { ExamplesDrawer } from './examples-drawer';
 
 /** Said under the welcome when the session says nothing of its own. */
 const INTRO =
@@ -39,7 +36,7 @@ const INTRO =
 @Component({
   selector: 'app-analysis-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsButton, DsIcon, DsMarkdown, DsSkeleton, LoadingLine, AskBar, ExampleCards, ExamplesDrawer],
+  imports: [DsButton, DsIcon, DsMarkdown, DsSkeleton, DsLoadingLine, LsChatComposer, LsChatExamples, LsChatExamplesDrawer],
   template: `
     @if (!analysis.recording() && !inTask()) {
       <!-- No recording known, and the session is not in the task: one is picked first. A session
@@ -56,7 +53,7 @@ const INTRO =
             <h1>Was möchtest du über die Aufnahme herausfinden?</h1>
             <p>{{ intro() }}</p>
             @if (analysis.examples().length) {
-              <app-example-cards [examples]="analysis.examples()" [enabled]="analysis.canAsk()" (pick)="useExample($event)" />
+              <ls-chat-examples [examples]="analysis.examples()" [enabled]="analysis.canAsk()" (pick)="useExample($event)" />
             }
           </div>
         }
@@ -72,7 +69,7 @@ const INTRO =
           <div #turn class="thinking" animate.enter="card-enter">
             <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
             <p class="activity">
-              <app-loading-line /> {{ analysis.activity() ?? 'Die Aufnahme wird gelesen' }} …
+              <ds-loading-line /> {{ analysis.activity() ?? 'Die Aufnahme wird gelesen' }} …
               <span class="elapsed">{{ elapsed() }} s</span>
             </p>
             <ds-skeleton />
@@ -82,7 +79,7 @@ const INTRO =
 
       <div class="ask">
         @if (examplesOpen()) {
-          <app-examples-drawer
+          <ls-chat-examples-drawer
             class="examples"
             animate.enter="card-enter"
             [examples]="analysis.examples()"
@@ -114,7 +111,16 @@ const INTRO =
             }
           </div>
         </div>
-        <app-ask-bar [(text)]="draft" [enabled]="analysis.canAsk()" [max]="analysis.maxLength()" (ask)="send($event)" />
+        <ls-chat-composer
+          [(text)]="draft"
+          [enabled]="analysis.canAsk()"
+          [max]="analysis.maxLength()"
+          label="Deine Frage zur Aufnahme"
+          placeholder="Was möchtest du über die Aufnahme wissen?"
+          busyPlaceholder="Einen Moment …"
+          sendLabel="Frage senden"
+          (ask)="send($event)"
+        />
       </div>
     }
   `,
@@ -207,7 +213,7 @@ const INTRO =
       font-size: var(--text-sm);
       font-weight: 600;
     }
-    .activity app-loading-line {
+    .activity ds-loading-line {
       height: 1em;
     }
     .elapsed {
@@ -259,7 +265,7 @@ export class AnalysisPanel {
   /** No recording is picked yet: the page opens its recordings to pick from. */
   readonly pickRecording = output<void>();
 
-  private readonly askBar = viewChild(AskBar);
+  private readonly askBar = viewChild(LsChatComposer);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly turnCards = viewChildren('turn', { read: ElementRef });
   protected readonly draft = signal('');
