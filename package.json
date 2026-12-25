@@ -1,6 +1,6 @@
 {
   "name": "angular-example-session-timeline",
-  "version": "0.25.3",
+  "version": "0.25.4",
   "scripts": {
     "ng": "ng",
     "start": "leanscope-ng serve --open",
@@ -24,7 +24,7 @@
     "@angular/forms": "^22.2.0",
     "@angular/platform-browser": "^22.2.0",
     "@angular/router": "^22.2.0",
-    "@leanscope/app-kit-angular": "https://github.com/LeanScope/leanscope-app-kit/releases/download/v1.0.0-rc.3/leanscope-app-kit-angular-1.0.0-rc.3.tgz",
+    "@leanscope/app-kit-angular": "https://github.com/LeanScope/leanscope-app-kit/releases/download/v1.0.0-rc.4/leanscope-app-kit-angular-1.0.0-rc.4.tgz",
     "dompurify": "^3.4.17",
     "echarts": "^6.1.0",
     "marked": "^18.2.0",
@@ -39,7 +39,7 @@
     "@angular/build": "^22.2.5",
     "@angular/cli": "^22.2.5",
     "@angular/compiler-cli": "^22.2.0",
-    "@leanscope/app-kit-utils": "https://github.com/LeanScope/leanscope-app-kit/releases/download/v1.0.0-rc.3/leanscope-app-kit-utils-1.0.0-rc.3.tgz",
+    "@leanscope/app-kit-utils": "https://github.com/LeanScope/leanscope-app-kit/releases/download/v1.0.0-rc.4/leanscope-app-kit-utils-1.0.0-rc.4.tgz",
     "@types/webvtt-parser": "^2.2.0",
     "jsdom": "^30.0.0",
     "prettier": "^3.8.1",
