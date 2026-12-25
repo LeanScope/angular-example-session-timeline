@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   ElementRef,
   afterRenderEffect,
   computed,
@@ -13,8 +12,14 @@ import {
   viewChild,
   viewChildren,
 } from '@angular/core';
-import { LsChatComposer, LsChatExamples, LsChatExamplesDrawer } from '@leanscope/app-kit-angular/chat';
-import { DsButton, DsIcon, DsLoadingLine, DsMarkdown, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
+import {
+  LsChatAnswerCard,
+  LsChatComposer,
+  LsChatExamples,
+  LsChatExamplesDrawer,
+  LsChatThinkingCard,
+} from '@leanscope/app-kit-angular/chat';
+import { DsButton, DsIcon, DsMarkdown } from '@leanscope/app-kit-angular/design-system';
 import { LeanScopeSessionBinding } from '@leanscope/app-kit-angular/binding';
 import { AnalysisState } from '../state/analysis';
 import { QUESTION_SLOT } from '../state/session-areas';
@@ -36,7 +41,16 @@ const INTRO =
 @Component({
   selector: 'app-analysis-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsButton, DsIcon, DsMarkdown, DsSkeleton, DsLoadingLine, LsChatComposer, LsChatExamples, LsChatExamplesDrawer],
+  imports: [
+    DsButton,
+    DsIcon,
+    DsMarkdown,
+    LsChatAnswerCard,
+    LsChatComposer,
+    LsChatExamples,
+    LsChatExamplesDrawer,
+    LsChatThinkingCard,
+  ],
   template: `
     @if (!analysis.recording() && !inTask()) {
       <!-- No recording known, and the session is not in the task: one is picked first. A session
@@ -59,21 +73,18 @@ const INTRO =
         }
 
         @for (turn of answered(); track turn.id) {
-          <article #turn class="card" animate.enter="card-enter">
-            <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
+          <ls-chat-answer-card #turn [question]="turn.question" animate.enter="card-enter">
             <ds-markdown class="answer" [text]="turn.answer ?? ''" />
-          </article>
+          </ls-chat-answer-card>
         }
 
         @if (thinking(); as turn) {
-          <div #turn class="thinking" animate.enter="card-enter">
-            <p class="q"><ds-icon name="spark" /> {{ turn.question }}</p>
-            <p class="activity">
-              <ds-loading-line /> {{ analysis.activity() ?? 'Die Aufnahme wird gelesen' }} …
-              <span class="elapsed">{{ elapsed() }} s</span>
-            </p>
-            <ds-skeleton />
-          </div>
+          <ls-chat-thinking-card
+            #turn
+            [question]="turn.question"
+            [activity]="analysis.activity() ?? 'Die Aufnahme wird gelesen'"
+            animate.enter="card-enter"
+          />
         }
       </div>
 
@@ -167,34 +178,6 @@ const INTRO =
       margin: 0 0 var(--space-5);
       color: var(--color-muted);
     }
-    .card,
-    .thinking {
-      display: grid;
-      gap: var(--space-3);
-      padding: var(--space-5);
-      border-radius: var(--radius-lg);
-      scroll-margin-top: var(--space-5);
-    }
-    .card {
-      border: 1px solid var(--color-border);
-      background: var(--color-surface);
-      box-shadow: var(--elevation-1);
-    }
-    .thinking {
-      border: 1px dashed var(--color-border);
-    }
-    .q {
-      display: flex;
-      gap: var(--space-2);
-      align-items: center;
-      margin: 0;
-      color: var(--color-muted);
-      font-size: var(--text-sm);
-    }
-    .q ds-icon {
-      flex: none;
-      color: var(--color-accent);
-    }
     .answer {
       display: block;
     }
@@ -203,24 +186,6 @@ const INTRO =
       padding-left: var(--space-3);
       border-left: 3px solid var(--color-border);
       color: var(--color-muted);
-    }
-    .activity {
-      display: flex;
-      gap: var(--space-2);
-      align-items: center;
-      margin: 0;
-      color: var(--color-accent);
-      font-size: var(--text-sm);
-      font-weight: 600;
-    }
-    .activity ds-loading-line {
-      height: 1em;
-    }
-    .elapsed {
-      margin-left: auto;
-      color: var(--color-muted);
-      font-variant-numeric: tabular-nums;
-      font-weight: 400;
     }
     .ask {
       position: sticky;
@@ -294,27 +259,7 @@ export class AnalysisPanel {
     return this.answered().at(-1)?.id ?? null;
   });
 
-  /** Seconds since the session began to work on the question shown as thinking. */
-  protected readonly elapsed = signal(0);
-
   constructor() {
-    let timer: ReturnType<typeof setInterval> | undefined;
-    const stop = () => {
-      if (timer !== undefined) clearInterval(timer);
-      timer = undefined;
-    };
-    effect(() => {
-      // By its question: it keeps its time when its step comes in and its id changes.
-      const id = this.thinking()?.question;
-      untracked(() => {
-        stop();
-        this.elapsed.set(0);
-        if (id === undefined) return;
-        const start = Date.now();
-        timer = setInterval(() => this.elapsed.set(Math.round((Date.now() - start) / 1000)), 1000);
-      });
-    });
-    inject(DestroyRef).onDestroy(stop);
     this.followLatest();
     // Once the welcome is gone, its examples sit in the drawer; with no answers left it is closed.
     effect(() => {

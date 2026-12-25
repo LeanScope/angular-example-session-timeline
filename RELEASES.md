@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.25.5 — 2026-12-25
+
+- **The Analyse tab's answer and thinking cards come from the library.** `ls-chat-answer-card`
+  and `ls-chat-thinking-card` (`@leanscope/app-kit-angular/chat`, 1.0.0-rc.5) replace the
+  markup and styles this app shared with the data dashboard, and the seconds counter while an
+  answer is worked on. The cards look as before; screen readers no longer hear the seconds tick.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.5.
+
 ## 0.25.4 — 2026-12-25
 
 - The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.4. The
