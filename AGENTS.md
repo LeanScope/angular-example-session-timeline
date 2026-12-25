@@ -59,11 +59,11 @@ you're on.
 - `.env` (names in `.env.example`) has two parts: the app's settings (choreo guids, repository
   id, login URL and anon key; not secrets) and the secrets for your own MCP servers (token, LLM
   keys). Never open, read, print or edit `.env`, not even to check a value. If you need to know
-  which names are set, run `node scripts/sync-env.mjs`: it lists names, never values. The
+  which names are set, run `npx leanscope-env`: it lists names, never values. The
   `/setup` page of the running app also lists what's missing.
 - `npm start` and `npm run build` pass the app's settings to Angular at build time
   (`LEANSCOPE_ENV` in `src/environments/environment.ts`); on a build server they come from its
-  environment variables. Only the names in `APP_SETTINGS` (`scripts/sync-env.mjs`) get through.
+  environment variables. Only the names in `APP_SETTINGS` of the package `@leanscope/app-kit-utils` get through.
   A new one also goes into `SECRETS_SCAN_OMIT_KEYS` in `netlify.toml`. Don't add another way to
   load them.
 - A demo's settings live in `demos/<name>/.env` (same names; see `demos/README.md`), and
