@@ -9,7 +9,7 @@ import { EMPTY_APP_ENV, type AppEnv } from '../app/features/app-env';
 
 /**
  * Your values from `.env`. `npm start` and `npm run build` put them in at build time (see
- * scripts/run-ng.mjs); in tests and plain `ng` commands they are undefined, so the app starts
+ * leanscope-ng (@leanscope/app-kit-utils)); in tests and plain `ng` commands they are undefined, so the app starts
  * with empty values and the home page lists what's missing.
  */
 declare const LEANSCOPE_ENV: (LeanScopeEnv & { app?: AppEnv; agentServerUrl?: string }) | undefined;

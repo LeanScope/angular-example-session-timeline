@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.25.2 — 2026-12-25
+
+- **The build scripts come from a package.** The copies in `scripts/` (`run-ng`, `sync-env`,
+  `check-brand`, `check-token`, `update-plugin`) are gone; the app installs
+  `@leanscope/app-kit-utils` and its npm scripts call the commands `leanscope-ng`,
+  `leanscope-env`, `leanscope-check-brand`, `leanscope-check-token` and
+  `leanscope-update-plugin`. `npm start`, `npm run build`, `npm test` and
+  `npm run connect:claude` work as before. To see which names `.env` sets, run
+  `npx leanscope-env` (names only, never values).
+  `scripts/publish-transcript.mjs` stays here and reads the settings through
+  `@leanscope/app-kit-utils/env`.
+- The app installs `@leanscope/app-kit-angular` 1.0.0-rc.2 (no change in the library itself).
+
 ## 0.25.1 — 2026-12-24
 
 - **The Mindline brand pack is no longer in this repository.** A customer's brand kit lives with

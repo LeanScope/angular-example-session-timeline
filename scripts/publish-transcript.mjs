@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { readAppEnv } from './sync-env.mjs';
+import { readAppEnv } from '@leanscope/app-kit-utils/env';
 
 const ENDPOINT = process.env.LEANSCOPE_ENDPOINT?.trim() || 'https://api.leanscope.io/graphql';
 const args = process.argv.slice(2);
