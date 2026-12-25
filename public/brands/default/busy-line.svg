@@ -1,5 +1,5 @@
 <!--
-  The busy animation's line (app-loading-line): a plain wave. Replace it in a brand pack of your
+  The busy animation's line (ds-loading-line): a plain wave. Replace it in a brand pack of your
   own with a line from your logo. Only the first <path> counts: an absolute `M x,y` followed by
   `C` pieces, about 50 units wide; its stroke-width is the line's width.
 -->

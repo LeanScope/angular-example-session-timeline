@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { LoadingLine } from './loading-line';
+import { DsLoadingLine } from '@leanscope/app-kit-angular/design-system';
 
 /**
  * A busy sign: the brand's busy line (`busyLine` in its brand.json) beats on an accent disc while
@@ -8,7 +8,7 @@ import { LoadingLine } from './loading-line';
 @Component({
   selector: 'app-loading-mark',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [LoadingLine],
+  imports: [DsLoadingLine],
   template: `
     <svg class="mark" viewBox="-12.06 -12.77 77 77" aria-hidden="true" focusable="false">
       <circle class="ring" cx="26.44" cy="25.63" r="25.33" />
@@ -16,7 +16,7 @@ import { LoadingLine } from './loading-line';
       <circle class="disc" cx="26.44" cy="25.63" r="25.33" />
     </svg>
     <!-- Laid over the disc and clipped to it. -->
-    <span class="line"><app-loading-line /></span>
+    <span class="line"><ds-loading-line /></span>
   `,
   styles: `
     :host {
@@ -48,7 +48,7 @@ import { LoadingLine } from './loading-line';
       border-radius: 50%;
       color: var(--color-accent-contrast);
     }
-    .line app-loading-line {
+    .line ds-loading-line {
       --loading-line-height: auto;
       width: 90%;
     }

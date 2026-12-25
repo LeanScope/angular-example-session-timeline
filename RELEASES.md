@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.25.3 — 2026-12-25
+
+- **The Analyse tab's chat parts come from the library.** The question field, the example cards,
+  their drawer and the loading line were copies this app shared with the data dashboard. They are
+  now `ls-chat-composer`, `ls-chat-examples` and `ls-chat-examples-drawer`
+  (`@leanscope/app-kit-angular/chat`) and `ds-loading-line` (`…/design-system`). Nothing
+  changes on the screen.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.3.
+
 ## 0.25.2 — 2026-12-25
 
 - **The build scripts come from a package.** The copies in `scripts/` (`run-ng`, `sync-env`,
