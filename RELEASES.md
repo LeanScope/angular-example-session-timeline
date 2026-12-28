@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.26.1 — 2026-12-28
+
+- **Nothing here is made for Netlify any more.** `netlify.toml` is gone, and so is `APP_BASE_PATH`
+  (building for a path on a shared domain). The build still puts the app into `dist/site`, for any
+  static host; `docs/hosting-apps.md` says what the host has to do.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.7.
+
 ## 0.26.0 — 2026-12-28
 
 - **Connect to a running session at `/connect`.** A masked field takes the token, or the whole
