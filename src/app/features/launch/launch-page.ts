@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { DsButton } from '@leanscope/app-kit-angular/design-system';
 import { BrandService } from '@leanscope/app-kit-angular/design-system';
 import type { AppSummary } from '@leanscope/app-kit-angular';
@@ -25,7 +25,7 @@ interface RepositoryGroup {
 @Component({
   selector: 'app-launch-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsButton],
+  imports: [DsButton, RouterLink],
   template: `
     <header>
       @if (brand().wordmark; as wordmark) {
@@ -74,6 +74,8 @@ interface RepositoryGroup {
         </section>
       }
     }
+
+    <p class="connect"><a routerLink="/connect">Mit laufender Session verbinden</a></p>
   `,
   styles: `
     :host {
@@ -152,6 +154,13 @@ interface RepositoryGroup {
     .description {
       color: var(--color-muted);
       font-size: var(--text-sm);
+    }
+    .connect {
+      margin: 0;
+      font-size: var(--text-sm);
+    }
+    .connect a {
+      color: var(--color-text);
     }
     .hint {
       margin: 0;
