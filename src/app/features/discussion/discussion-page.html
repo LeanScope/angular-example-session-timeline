@@ -99,8 +99,8 @@
 
 @if (missing().length) {
   <p class="banner warn" role="status">
-    Noch nicht eingerichtet: {{ missing().join('; ') }}. Zum Ausprobieren:
-    <a href="?demo=wahlplakate">Demo Wahlplakate</a>.
+    Noch nicht eingerichtet: {{ missing().join('; ') }}. Oder:
+    <a routerLink="/connect">Mit laufender Session verbinden</a>.
   </p>
 }
 @if (unreachable() || sessionOver()) {

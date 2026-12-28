@@ -35,9 +35,9 @@ export function demoNameOf(params: {
 
 /**
  * `authGuard`, except for a file demo: one the app was built for (`npm run demo:wahlplakate`, i.e.
- * APP_DEMO) or one asked for with `?demo[=<name>]` (the login page links to it). Such a demo brings
- * everything along, so it opens without a login. The start page of a deployed app (built without
- * APP_DEMO) still asks for one.
+ * APP_DEMO) or one asked for with `?demo[=<name>]`. Such a demo brings everything along,
+ * so it opens without a login. The start page of a deployed app (built without APP_DEMO) still
+ * asks for one.
  */
 export const demoOrAuthGuard: CanActivateFn = (route, state) => {
   const params = route.queryParamMap;

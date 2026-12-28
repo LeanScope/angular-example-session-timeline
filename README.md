@@ -163,6 +163,13 @@ Opened directly, a deployed app (built without `LEANSCOPE_CHOREO_SCENARIO_GUID` 
 `LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists every app resource the user reaches,
 and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
 
+### With the token of a running session
+
+`/connect` (linked on the login page and `/apps`) takes the token, or the whole address, of a
+session that is already running, and joins it without a login. The token never gets onto the app's
+address: it is kept in the tab's sessionStorage only. The page is `SessionConnectPage` of
+`@leanscope/app-kit-angular/ui`.
+
 ### Through the `run-choreo` plugin
 
 The agent server's `run-choreo` plugin can open this app instead of its own UI:

@@ -15,7 +15,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { DsButton, DsIcon, DsStatus, type DsStatusState } from '@leanscope/app-kit-angular/design-system';
 import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
 import { RepositoryResourcesService, isUnreachableRead } from '@leanscope/app-kit-angular';
@@ -135,6 +135,7 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     AnalysisPanel,
     LsArea,
     LsSyncNotice,
+    RouterLink,
   ],
   providers: [
     StudyStore,

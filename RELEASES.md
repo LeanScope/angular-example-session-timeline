@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.26.0 — 2026-12-28
+
+- **Connect to a running session at `/connect`.** A masked field takes the token, or the whole
+  address, of a session that is already running; no login is needed. The token never gets onto the
+  app's address. The login page, `/apps` and the notice about a missing setup link to it.
+- The links to the Wahlplakate demo are gone from the login page and that notice. The demo itself
+  stays: `?demo=wahlplakate` and `npm run demo:wahlplakate`.
+- `?sessionToken=…` works as before.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.6.
+
 ## 0.25.5 — 2026-12-25
 
 - **The Analyse tab's answer and thinking cards come from the library.** `ls-chat-answer-card`

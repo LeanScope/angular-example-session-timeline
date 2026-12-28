@@ -14,15 +14,22 @@ export const routes: Routes = [
     title: 'Anmelden',
   },
   {
+    // Joins a running session with its token or address, pasted into a masked field. No guard: the
+    // token is the authorization.
+    path: 'connect',
+    loadComponent: () =>
+      import('@leanscope/app-kit-angular/ui').then((m) => m.SessionConnectPage),
+    title: 'Mit Session verbinden',
+  },
+  {
     // The app shell (header with logo and breadcrumb). To drop it, replace this route
     // by its children. Embedded in an iframe it steps aside on its own (see ShellContext).
     path: '',
     pathMatch: 'full',
     component: AppShell,
     // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
-    // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate` as linked from the
-    // login) opens without a login. A deployed app opened directly goes on to `/apps` (see
-    // entryGuard).
+    // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate`) opens
+    // without a login. A deployed app opened directly goes on to `/apps` (see entryGuard).
     canActivate: [entryGuard],
     children: [
       {
