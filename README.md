@@ -65,7 +65,6 @@ conversation and renders a form for each question. Your MVP screens go on top of
 ```
 .env.example                   names of the app's settings (and of your coding agent's
                                secrets); copy to .env (gitignored) and fill in
-netlify.toml                   deploy on Netlify: build, routing, secrets-scan exemptions
 .claude/settings.json          enables the LeanScope Agent Kit plugin for Claude Code
 AGENTS.md, CLAUDE.md           instructions and workflow for coding agents
 src/environments/
@@ -303,11 +302,9 @@ Someone who is not a member of the repository gets no session.
 What is compiled into the JavaScript the browser loads (repository id, choreo guids, the login's
 URL and anon key) is public by nature, so the app can be deployed as a static site.
 
-- **Netlify:** `netlify.toml` has the build and the exemptions for Netlify's secrets scan. The
-  build lays the app out in `dist/site` with its `_redirects`: at `/` for a (sub)domain of its
-  own, or under `/<APP_BASE_PATH>/` when several apps share one domain (docs/hosting-apps.md). Only LeanScope may frame the app
-  (`frame-ancestors`). Set the names from the first part of `.env.example` as environment
-  variables of the site. Never set a token or an LLM key there.
+- **Hosting:** `npm run build` puts the app into `dist/site`; any static host can serve it. What the
+  host has to do is in [docs/hosting-apps.md](docs/hosting-apps.md). On a build server, set the names
+  from the first part of `.env.example` as environment variables, never a token or an LLM key.
 - Every signed-in member of the repository spends the agent server's keys, not their own.
 - A URL with `?sessionToken=…` opens without a login: that token alone authorizes its session.
 

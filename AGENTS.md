@@ -64,8 +64,7 @@ you're on.
 - `npm start` and `npm run build` pass the app's settings to Angular at build time
   (`LEANSCOPE_ENV` in `src/environments/environment.ts`); on a build server they come from its
   environment variables. Only the names in `APP_SETTINGS` of the package `@leanscope/app-kit-utils` get through.
-  A new one also goes into `SECRETS_SCAN_OMIT_KEYS` in `netlify.toml`. Don't add another way to
-  load them.
+  Don't add another way to load them.
 - A demo's settings live in `demos/<name>/.env` (same names; see `demos/README.md`), and
   `npm run demo <name>` lays it over `.env` through the same build-time path. The same rules
   apply: never open, print or edit a demo's `.env`. You may edit the shared template
@@ -76,7 +75,7 @@ you're on.
 - Never commit `.env`. `.gitignore` already excludes it.
 - Never put a token or key into `environment.ts`, a component, a test, a commit message or a
   build server's environment variables.
-- The app can be deployed as a static site (`netlify.toml`). Every signed-in member of the
+- The app can be deployed as a static site on any host. Every signed-in member of the
   repository then spends the agent server's keys; tell the user so before they deploy.
 - Don't add a `.mcp.json` at the repository root: the plugin brings the servers, and a root file
   would register them twice in VS Code and Copilot.
