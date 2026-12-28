@@ -24,6 +24,7 @@ deleting the resource uninstalls the app.
 | `sessionIdleTimeoutInMinutes` | no | Ends the session this long after the latest launch; the next launch resumes it. |
 | `openIn` | no | `tab` (default) or `embedded`: how classic opens the app. |
 | `supportMode` | no | `reactive`, `proactive` or `dev`: the server puts it on the address it opens the app at (`&supportMode=…`, §2). `off` or empty puts nothing there. |
+| `variant` | no | The screen the app starts with (agent server 0.220.0): the server puts it on the address it opens the app at (`&variant=…`, §2), as authored. Empty puts nothing there. |
 
 The tile shows the resource's own `line` (title), `description` and image. An app is addressed by
 its **ref**: its `customId` when it has one, else its `_guid`. A `name` parameter from before
@@ -62,6 +63,10 @@ The server opens the app at its page, with the app's address as query parameters
   reused for another app and never kept in `localStorage`: resuming is the server's job (§3).
 - **Without a token the URL is the app's address**: opened by a signed-in user, it launches the
   app (§3); not signed in, it leads to the login and back.
+- `variant=token|login` says which screen the app starts with, usually set on the app resource (§1).
+  It goes before a `sessionToken` on the same address, whose session is then not opened.
+  - `token`: the page that joins a running session by its token.
+  - `login`: the login, unless the user is signed in already.
 - `resetSession=1` deletes the user's own session of the app before the launch (start over).
 - `supportMode=off|reactive|proactive|dev` says how the agent server's support widget accompanies
   the session. It belongs to whoever opened the page, not to the session, so the app keeps it on

@@ -164,10 +164,13 @@ and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
 
 ### With the token of a running session
 
-`/connect` (linked on the login page and `/apps`) takes the token, or the whole address, of a
+`/?variant=token` (linked on the login page and `/apps`; also `/connect`) takes the token, or the whole address, of a
 session that is already running, and joins it without a login. The token never gets onto the app's
 address: it is kept in the tab's sessionStorage only. The page is `SessionConnectPage` of
 `@leanscope/app-kit-angular/ui`.
+
+An app resource with `variant = token` (agent server 0.220.0) starts with this page when it is
+launched, and one with `variant = login` with the login, unless the user is signed in already.
 
 ### Through the `run-choreo` plugin
 
