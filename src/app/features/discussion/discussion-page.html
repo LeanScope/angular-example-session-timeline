@@ -100,7 +100,7 @@
 @if (missing().length) {
   <p class="banner warn" role="status">
     Noch nicht eingerichtet: {{ missing().join('; ') }}. Oder:
-    <a routerLink="/connect">Mit laufender Session verbinden</a>.
+    <a routerLink="/" [queryParams]="{ variant: 'token' }">Mit laufender Session verbinden</a>.
   </p>
 }
 @if (unreachable() || sessionOver()) {

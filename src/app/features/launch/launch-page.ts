@@ -75,7 +75,7 @@ interface RepositoryGroup {
       }
     }
 
-    <p class="connect"><a routerLink="/connect">Mit laufender Session verbinden</a></p>
+    <p class="connect"><a routerLink="/" [queryParams]="{ variant: 'token' }">Mit laufender Session verbinden</a></p>
   `,
   styles: `
     :host {

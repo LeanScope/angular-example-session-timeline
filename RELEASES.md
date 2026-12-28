@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.27.0 — 2026-12-28
+
+- **`/?variant=token` opens the page that joins a running session**, `/?variant=login` the login
+  (unless the user is signed in already). An app resource in LeanScope can set `variant` (agent
+  server 0.220.0): its tile then starts with that page, not with the session of the launch.
+- The links to that page lead to `/?variant=token`, so reloading it works on a web host that serves
+  only `/`. `/connect` still works.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.8.
+
 ## 0.26.1 — 2026-12-28
 
 - **Nothing here is made for Netlify any more.** `netlify.toml` is gone, and so is `APP_BASE_PATH`

@@ -2,7 +2,7 @@ import { Routes } from '@angular/router';
 import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
 import { AppShell } from './features/shell/app-shell';
-import { authGuard } from '@leanscope/app-kit-angular';
+import { authGuard, entryVariantGuard } from '@leanscope/app-kit-angular';
 import { entryGuard } from './features/launch/entry.guard';
 
 export const routes: Routes = [
@@ -17,6 +17,17 @@ export const routes: Routes = [
     // Joins a running session with its token or address, pasted into a masked field. No guard: the
     // token is the authorization.
     path: 'connect',
+    loadComponent: () =>
+      import('@leanscope/app-kit-angular/ui').then((m) => m.SessionConnectPage),
+    title: 'Mit Session verbinden',
+  },
+  {
+    // The same page on the start page's address, `/?variant=token`: an app resource with
+    // `variant = token` opens there, and a web host has only `/` to serve. `variant=login` needs no
+    // route: the start page's guard asks for the login.
+    path: '',
+    pathMatch: 'full',
+    canMatch: [entryVariantGuard('token')],
     loadComponent: () =>
       import('@leanscope/app-kit-angular/ui').then((m) => m.SessionConnectPage),
     title: 'Mit Session verbinden',
