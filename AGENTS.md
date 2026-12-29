@@ -28,12 +28,13 @@ you're on.
      enables it), then starts a new session.
 2. **Pick the choreo.** List the choreos in the repository and let the user pick one, or create one
    with the `model-a-choreo` skill when the user describes a new use case.
-3. **Configure the app.** Ask the user to copy `.env.example` to `.env` and fill in the choreo's
-   `_guid` (`LEANSCOPE_CHOREO_SCENARIO_GUID`) and the repository id (`LEANSCOPE_REPOSITORY_ID`;
-   give them both values) and the login values themselves (see "Secrets"). Don't hardcode the guid in `src/environments/environment.ts`: it
-   depends on the user's repository. Both are for local development: a deployed app leaves them
-   empty and runs the app resource LeanScope opens it for, or the one picked at `/apps` (see
-   "Launch from LeanScope classic"). Nothing else is a setting: never add a `.env` name for a
+3. **Configure the app.** Ask the user to copy `.env.example` to `.env` and fill in the login values
+   themselves (see "Secrets"). Repository and choreo are no settings: the app runs the app resource
+   LeanScope opens it for, or the one picked at `/apps` (see "Launch from LeanScope classic"). While
+   the choreo has no app resource yet, `.env` may name it for local development:
+   `LEANSCOPE_CHOREO_SCENARIO_GUID` (its `_guid`) and `LEANSCOPE_REPOSITORY_ID`; give the user both
+   values, and never hardcode them in `src/environments/environment.ts`.
+   Nothing else is a setting: never add a `.env` name for a
    query or choreo guid. The app finds the queries it runs by their `key` among the resources the
    entry choreo links (`RepositoryResourcesService.guidsOf()`).
 4. **Test-run it.** Run the choreo once with the `run-a-choreo` skill, so you and the user know
@@ -56,9 +57,9 @@ you're on.
 - The app holds no secret. Its user signs in with their LeanScope account
   (`LeanScopeAuthService`), and the agent server runs the session on its own keys when that user
   reaches the repository. Never add a token or an LLM key to the app's configuration again.
-- `.env` (names in `.env.example`) has two parts: the app's settings (choreo guids, repository
-  id, login URL and anon key; not secrets) and the secrets for your own MCP servers (token, LLM
-  keys). Never open, read, print or edit `.env`, not even to check a value. If you need to know
+- `.env` (names in `.env.example`) holds the app's settings: login URL and anon key, brand, agent
+  server. They are not secrets, but a user may also keep the token and LLM keys of your own MCP
+  servers there. Never open, read, print or edit `.env`, not even to check a value. If you need to know
   which names are set, run `npx leanscope-env`: it lists names, never values. The
   `/setup` page of the running app also lists what's missing.
 - `npm start` and `npm run build` pass the app's settings to Angular at build time
@@ -69,9 +70,10 @@ you're on.
   `npm run demo <name>` lays it over `.env` through the same build-time path. The same rules
   apply: never open, print or edit a demo's `.env`. You may edit the shared template
   `demos/.env.example`.
-- Your own MCP servers get the same secrets when the user runs `npm run connect:claude`. If the
-  `leanscope-*` servers reject the token, ask the user to fix `.env`, run that command and start a
-  new session. Never ask them to paste a token into the chat.
+- Your own MCP servers get their token when the user enters it in the plugin's settings
+  (`/plugin configure leanscope-agent-kit@leanscope`), or from `.env` with `npm run connect:claude`.
+  If the `leanscope-*` servers reject the token, ask the user to do that again and start a new
+  session. Never ask them to paste a token into the chat.
 - Never commit `.env`. `.gitignore` already excludes it.
 - Never put a token or key into `environment.ts`, a component, a test, a commit message or a
   build server's environment variables.

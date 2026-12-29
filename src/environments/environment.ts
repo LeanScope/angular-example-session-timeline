@@ -1,5 +1,5 @@
-// App configuration that is safe to commit. The values that depend on your repository (choreo
-// guids, repository id, login) live in `.env` (gitignored, see `.env.example`) or, on a build
+// App configuration that is safe to commit. The settings (login, brand, and for local
+// development a choreo) live in `.env` (gitignored, see `.env.example`) or, on a build
 // server, in its environment variables. None of them is a secret: the user signs in.
 //
 // Coding agents: you may edit this file. Never open, print or edit `.env`.

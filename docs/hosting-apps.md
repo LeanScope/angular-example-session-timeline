@@ -16,9 +16,9 @@ built, deployed and rolled back on its own.
 `npm run build` builds the app for `/` and puts it into `dist/site/`, the folder to publish. It holds
 the app and nothing made for one host.
 
-Set the build's environment variables as `.env.example` lists them. For a deployment that runs app
-resources, leave `LEANSCOPE_CHOREO_SCENARIO_GUID` and `LEANSCOPE_REPOSITORY_ID` empty: the session
-tells the app its repository and choreo.
+Set the build's environment variables as `.env.example` lists them. Repository and choreo are no
+settings: the session tells the app both. Don't set `LEANSCOPE_CHOREO_SCENARIO_GUID` or
+`LEANSCOPE_REPOSITORY_ID` in a deployment; they are for local development only.
 
 ## The host
 

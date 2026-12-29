@@ -25,26 +25,20 @@ conversation and renders a form for each question. Your MVP screens go on top of
   sign in with theirs; the agent server then runs the session on its own LLM keys.
 - For your coding agent only: a LeanScope **personal team-repos access token**
   (https://app.leanscope.ai/ → your avatar, top-right) and an LLM key for its test runs. They
-  never reach the app.
+  belong in the agent's plugin, not in the app.
 - A coding agent. Claude Code is set up already; other clients are covered below.
 
 ## Get started
 
 1. **Create your copy:** click **Use this template** on GitHub (or fork), then clone it.
 2. **Install:** `npm install`
-3. **Fill in `.env`.** Copy `.env.example` to `.env` and fill it in yourself, not through the
-   agent. `.env` is gitignored. It has two parts:
-   - the app's settings (repository id, login URL and anon key, choreo guids). None is a secret.
-     Leave `LEANSCOPE_CHOREO_SCENARIO_GUID` empty for now: your agent tells you its value in
-     step 5.
-   - secrets for your coding agent's MCP servers (token, LLM keys). They never reach the app.
+3. **Fill in `.env`.** Copy `.env.example` to `.env` and fill in the login's URL and anon key
+   yourself, not through the agent. `.env` is gitignored, and neither value is a secret.
 4. **Connect your coding agent.** Open the folder in Claude Code (CLI or the VS Code extension).
    `.claude/settings.json` enables the Agent Kit plugin and keeps it up to date: Claude Code pulls
    new versions on startup. To pull one right away, run `npm run update:plugin`.
-   - Accept the plugin install when the session starts. (If it asks for the token, you can leave
-     the fields empty: the next step fills them.)
-   - Run `npm run connect:claude`. It stores the values from `.env` in the plugin's settings (your
-     OS keychain) without printing them. Run it again whenever you change `.env`.
+   - Accept the plugin install when the session starts, and enter your token and LLM key when it
+     asks (later: `/plugin configure leanscope-agent-kit@leanscope`). They go into your OS keychain.
    - Start a new session. `/mcp` should now list `leanscope-admin`, `leanscope-graphql` and
      `leanscope-agents`, all connected.
 5. **Ask your agent:**
@@ -52,7 +46,8 @@ conversation and renders a form for each question. Your MVP screens go on top of
 
    It follows [AGENTS.md](AGENTS.md):
    1. connect
-   2. pick or model a choreo, and tell you its guid for `LEANSCOPE_CHOREO_SCENARIO_GUID` in `.env`
+   2. pick or model a choreo; while it has no app resource yet, `.env` names it for local
+      development (see [Replay a choreo from the app](#replay-a-choreo-from-the-app))
    3. test-run it
    4. propose screens
    5. build them
@@ -63,8 +58,8 @@ conversation and renders a form for each question. Your MVP screens go on top of
 ## Project layout
 
 ```
-.env.example                   names of the app's settings (and of your coding agent's
-                               secrets); copy to .env (gitignored) and fill in
+.env.example                   names of the app's settings; copy to .env (gitignored) and
+                               fill in
 .claude/settings.json          enables the LeanScope Agent Kit plugin for Claude Code
 AGENTS.md, CLAUDE.md           instructions and workflow for coding agents
 src/environments/
@@ -215,7 +210,8 @@ shows its own form for the same question; whichever answers first wins.
 
 ## Replay a choreo from the app
 
-You don't need LeanScope Classic to try a choreo. With these values in `.env`, the red Play
+You don't need LeanScope Classic, or an app resource, to try a choreo. Add these two names to your
+`.env` (local development only; `/` then always opens this choreo, not `/apps`), and the red Play
 button on the timeline ("Diskussion starten") creates the session itself:
 
 - `LEANSCOPE_CHOREO_SCENARIO_GUID`: the choreo, e.g. a recorded group discussion
@@ -290,9 +286,9 @@ The "Analyse" tab removed in 0.16.0 has not come back.
 | `npm start` | Dev server on http://localhost:4201 |
 | `npm test -- --watch=false` | Unit tests (Vitest) |
 | `npm run build` | Production build into `dist/` |
-| `npm run check:token` | Asks LeanScope whether your coding agent's token in `.env` is accepted and which repository it opens (never prints it) |
-| `npm run publish:transcript -- <file.vtt> --public` | Uploads a recording's `.vtt` to the token's repository as a **public** file and prints its URL (`--demo <name>` uses that demo's `.env`) |
-| `npm run connect:claude` | Stores your coding agent's secrets from `.env` in the Agent Kit plugin in Claude Code |
+| `npm run check:token` | Asks LeanScope whether your coding agent's token is accepted, if you keep it in `.env` (`LEANSCOPE_PERSONAL_TEAM_REPOS_ACCESS_TOKEN`), and which repository it opens (never prints it) |
+| `npm run publish:transcript -- <file.vtt> --public` | Uploads a recording's `.vtt` to the repository of that token as a **public** file and prints its URL (`--demo <name>` uses that demo's `.env`) |
+| `npm run connect:claude` | Optional: stores your coding agent's token and LLM keys in the Agent Kit plugin in Claude Code, if you keep them in `.env` |
 | `npm run update:plugin` | Pulls the newest Agent Kit plugin into every coding agent that has it: Claude Code, GitHub Copilot in VS Code, Cursor (Copilot CLI and Codex: prints the command). `-- --clients vscode` limits it to one |
 
 ## Login and deploy
@@ -300,11 +296,10 @@ The "Analyse" tab removed in 0.16.0 has not come back.
 The app holds no secret. Its user signs in with their LeanScope account
 (`LeanScopeAuthService`, the route guard `authGuard`, the page under `src/app/features/login/`),
 and the login is the Bearer of `POST /api/v1/sessions`. When LeanScope confirms that this user
-reaches `LEANSCOPE_REPOSITORY_ID`, the agent server runs the session on its own LLM keys.
+reaches the session's repository, the agent server runs the session on its own LLM keys.
 Someone who is not a member of the repository gets no session.
 
-What is compiled into the JavaScript the browser loads (repository id, choreo guids, the login's
-URL and anon key) is public by nature, so the app can be deployed as a static site.
+What is compiled into the JavaScript the browser loads (the settings in `.env.example`) is public by nature, so the app can be deployed as a static site.
 
 - **Hosting:** `npm run build` puts the app into `dist/site`; any static host can serve it. What the
   host has to do is in [docs/hosting-apps.md](docs/hosting-apps.md). On a build server, set the names
