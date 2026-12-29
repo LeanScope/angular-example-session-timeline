@@ -34,6 +34,17 @@ export const routes: Routes = [
     title: 'Mit Session verbinden',
   },
   {
+    // The start of the app opened directly (see entryGuard): the app resources whose theme names the
+    // address this app runs at, in local development e.g. http://localhost:4201/. A tile opens the
+    // app's address, `/?repo=…&app=…`.
+    path: '',
+    pathMatch: 'full',
+    canMatch: [entryVariantGuard('apps')],
+    canActivate: [authGuard],
+    loadComponent: () => import('@leanscope/app-kit-angular/ui').then((m) => m.AppsPage),
+    title: 'Apps',
+  },
+  {
     // The app shell of the kit (logo, breadcrumb, session light, account). To drop it, replace this route
     // by its children. Embedded in an iframe it steps aside on its own (see ShellContext).
     path: '',
@@ -41,7 +52,7 @@ export const routes: Routes = [
     loadComponent: () => import('@leanscope/app-kit-angular/ui').then((m) => m.AppShell),
     // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
     // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate`) opens
-    // without a login. A deployed app opened directly goes on to `/?variant=token` (see entryGuard).
+    // without a login. Opened directly, the app goes on to `/?variant=apps` (see entryGuard).
     canActivate: [entryGuard],
     children: [
       {
@@ -53,11 +64,12 @@ export const routes: Routes = [
     ],
   },
   {
-    // Every app resource (Custom Agentic Session App) the user reaches, in all repositories. For
+    // Every app resource (Custom Agentic Session App) the user reaches, of every address. For
     // local development: nothing links here.
     path: 'apps',
     canActivate: [authGuard],
-    loadComponent: () => import('./features/launch/launch-page').then((m) => m.LaunchPage),
+    data: { scope: 'all', connectLink: true },
+    loadComponent: () => import('@leanscope/app-kit-angular/ui').then((m) => m.AppsPage),
     title: 'Apps',
   },
   {

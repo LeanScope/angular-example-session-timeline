@@ -58,5 +58,6 @@ every app has its own, so several run side by side:
 
 To launch the local app from LeanScope, don't point the production app resource at it: its
 `uiBaseUrl` redirects every launch, for everyone. Install the app a second time as a resource
-"… (dev)" whose theme has `uiBaseUrl = http://localhost:4201/`, and launch that one. A choreo run
+"… (dev)" whose theme has `uiBaseUrl = http://localhost:4201/`, and launch that one, from
+LeanScope or on the start page of the local app, which lists it. A choreo run
 on its own (not as an app) still takes the `uiBaseUrl` of its own theme edge.
