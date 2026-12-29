@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.30.2 — 2026-12-29
+
+- **Steckbrief: "Merkmale" comes before "Profil"**, so the short facts are visible without scrolling
+  past a long profile.
+
 ## 0.30.1 — 2026-12-29
 
 - **The list of apps moves while it is read**: the brand's busy line, as in the chat, stands before the
