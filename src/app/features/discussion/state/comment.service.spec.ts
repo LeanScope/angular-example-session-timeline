@@ -82,6 +82,17 @@ describe('CommentService', () => {
     expect(comments.thread('step-2').comments).toBeNull();
   });
 
+  it('says that the login ran out, instead of storing the comment without its author', async () => {
+    const comments = TestBed.inject(CommentService);
+    comments.show('rec-1');
+    addComment.mockResolvedValueOnce({ ok: false, status: 401, code: 'login-expired', message: 'x' });
+    expect(await comments.add('step-1', 'hallo')).toBe(false);
+    expect(comments.thread('step-1').error).toContain('Deine Anmeldung ist abgelaufen');
+    addComment.mockResolvedValueOnce({ ok: false, status: 401, code: 'login-refused', message: 'x' });
+    expect(await comments.add('step-1', 'hallo')).toBe(false);
+    expect(comments.thread('step-1').error).toContain('Deine Anmeldung gilt nicht mehr');
+  });
+
   it('drops a comment that is gone already', async () => {
     const comments = TestBed.inject(CommentService);
     comments.show('rec-1');

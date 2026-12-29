@@ -15,6 +15,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { DsButton, DsConfirmButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
 import { STEP_COMMENT_TEXT_MAX } from '@leanscope/app-kit-angular';
+import { UserAvatar } from '@leanscope/app-kit-angular/ui';
 import { CommentService } from '../state/comment.service';
 
 /** Room the popover keeps from the viewport's edges (px). */
@@ -32,13 +33,14 @@ const CARET_INSET = 24;
 
 /**
  * The comments of one phrase, under its pill in the timeline's comments row: the list (oldest
- * first, each with a delete button that asks first), a text field (1–4000 characters) and "Kommentieren".
+ * first, each with its author's picture, which writes them an e-mail, and a delete button that asks
+ * first), a text field (1–4000 characters) and "Kommentieren".
  * Reads and writes through `CommentService`; its errors show here, never swallowed.
  */
 @Component({
   selector: 'app-comment-popover',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, DsButton, DsConfirmButton, DsIcon],
+  imports: [ReactiveFormsModule, DsButton, DsConfirmButton, DsIcon, UserAvatar],
   host: {
     role: 'dialog',
     'aria-modal': 'false',
@@ -72,6 +74,11 @@ const CARET_INSET = 24;
           <li>
             <p>{{ comment.text }}</p>
             <div class="meta">
+              @if (comment.userEmail; as email) {
+                <a class="author" [href]="mailto(email)" [title]="email" [attr.aria-label]="'E-Mail an ' + email">
+                  <ls-user-avatar [email]="email" />
+                </a>
+              }
               @if (comment.createdAt) {
                 <time [attr.datetime]="comment.createdAt">{{ when(comment.createdAt) }}</time>
               }
@@ -200,9 +207,18 @@ const CARET_INSET = 24;
     .meta {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      gap: var(--space-2);
       color: var(--color-muted);
       font-size: var(--text-xs);
+    }
+    .author {
+      --avatar-size: 1.5rem;
+      display: inline-flex;
+      border-radius: var(--radius-pill);
+      text-decoration: none;
+    }
+    .author:hover ls-user-avatar {
+      border-color: var(--color-accent);
     }
     .meta ds-confirm-button {
       margin-left: auto;
@@ -307,6 +323,11 @@ export class CommentPopover {
 
   protected reload(): void {
     void this.comments.load(this.stepGuid(), true);
+  }
+
+  /** A new e-mail to `email`; encoded, so an address can never add a subject or a recipient. */
+  protected mailto(email: string): string {
+    return `mailto:${email.split('@').map(encodeURIComponent).join('@')}`;
   }
 
   protected when(iso: string): string {
