@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.31.0 — 2026-12-29
+
+- **A comment shows who wrote it**: the author's picture (their Gravatar, or else the initials) stands
+  before the date, and a click on it writes them an e-mail. It needs agent server 0.225.0; with an older
+  one comments stay without an author, as do all comments written before.
+- Whoever comments without a LeanScope login (inside a host's iframe) is not named.
+- When the login ran out, the app says so and keeps the text, instead of storing it without a name.
+- **Privacy:** everyone who can open the session sees the authors' e-mail addresses, and the browser
+  sends a SHA-256 hash of each to gravatar.com.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.13.
+
 ## 0.30.2 — 2026-12-29
 
 - **Steckbrief: "Merkmale" comes before "Profil"**, so the short facts are visible without scrolling

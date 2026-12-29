@@ -194,6 +194,13 @@ export class CommentService {
 
 /** Why a comment route said no, in words for the user; `what`: "gelesen", "gespeichert", … */
 export function messageOf(result: Extract<CommentResult<unknown>, { ok: false }>, what: string): string {
+  if (result.code === 'login-expired') {
+    // The kit has dropped the login by now: sent again, the comment is stored without an author.
+    return 'Deine Anmeldung ist abgelaufen, der Kommentar ist nicht gespeichert. Melde dich neu an, um unter deinem Namen zu kommentieren; ohne Anmeldung erscheint er ohne Namen.';
+  }
+  if (result.code === 'login-refused') {
+    return 'Deine Anmeldung gilt nicht mehr, der Kommentar ist nicht gespeichert. Melde dich neu an, um zu kommentieren.';
+  }
   if (result.code === 'no-write-credential' || result.status === 401) return 'Melde dich an, um zu kommentieren.';
   if (result.code === 'not-a-recording') return 'Diese Phrase gehört zu keiner Aufzeichnung und kann nicht kommentiert werden.';
   if (result.code === 'step-not-found') return 'Diese Phrase gibt es in der Aufzeichnung nicht mehr.';
