@@ -16,7 +16,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { DsButton, DsIcon, DsStatus, type DsStatusState } from '@leanscope/app-kit-angular/design-system';
+import { DsButton, DsIcon, type DsStatusState } from '@leanscope/app-kit-angular/design-system';
 import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
 import { RepositoryResourcesService, isUnreachableRead } from '@leanscope/app-kit-angular';
 import { AppLauncher, type LaunchTarget } from '@leanscope/app-kit-angular';
@@ -25,7 +25,7 @@ import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
 import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
 import { SupportWidget } from '@leanscope/app-kit-angular/ui';
 import { APP_ENV } from '../app-env';
-import { ShellContext, type ShellStatus } from '../shell/shell-context';
+import { APP_VERSION } from '../app-version';
 import { arrangeBlocks } from './model/arrangement';
 import { EMPTY_STUDY, type Stimulus, type Study } from './model/study.model';
 import { toSelfContainedVtt } from './model/vtt-export';
@@ -72,8 +72,15 @@ import { DEMO_FILES, demoNameOf } from './demo';
 import { statusStateOf } from './status-state';
 import { RELEASED_QUERY_KEY, releasedFromQuery } from './model/released-recordings';
 import { LeanScopeSessionBinding, provideSessionBinding } from '@leanscope/app-kit-angular/binding';
-import { LsArea } from '@leanscope/app-kit-angular/ui';
-import { LsSyncNotice } from '@leanscope/app-kit-angular/ui';
+import {
+  LsArea,
+  LsSyncNotice,
+  NavTabs,
+  PanelToggle,
+  SectionBar,
+  SessionLight,
+  ShellContext,
+} from '@leanscope/app-kit-angular/ui';
 import { DISCUSSION_BINDING, RECORDING_SLOT, recordingOf, stuckText } from './state/session-areas';
 import { AnalysisState } from './state/analysis';
 import { AnalysisPanel } from './analysis/analysis-panel';
@@ -121,7 +128,6 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
   imports: [
     DsButton,
     DsIcon,
-    DsStatus,
     DiscussionQuestion,
     MultitrackTimeline,
     PanelroomPreview,
@@ -135,6 +141,10 @@ const STATUS_LABEL: Record<DsStatusState, string> = {
     AnalysisPanel,
     LsArea,
     LsSyncNotice,
+    NavTabs,
+    PanelToggle,
+    SectionBar,
+    SessionLight,
     RouterLink,
   ],
   providers: [
@@ -348,7 +358,25 @@ export class DiscussionPage implements OnInit {
    * The hub's tabs show once a recording is on the page: before, there is nothing to discuss or
    * analyse. In the analysis they stay, so there is a way back to the discussion.
    */
-  protected readonly hubTabs = computed(() => !!this.shownRecording() || this.view() === 'analysis');
+  protected readonly hubTabs = computed(
+    () => this.inHub() && (!!this.shownRecording() || this.view() === 'analysis'),
+  );
+  /**
+   * The tabs of a page without a hub (a demo, a file, a discussion of its own). None while a
+   * session it follows has not said yet where it is: which tabs belong here is not known then.
+   */
+  protected readonly localTabs = computed(
+    () =>
+      !this.inHub() &&
+      !this.appStarting() &&
+      !(this.attached() && this.binding.screenArea() === null),
+  );
+  /** The bar shows when there is something in it; embedded, it always holds the session's light. */
+  protected readonly barShown = computed(
+    () => this.shell.embedded || this.hubTabs() || this.localTabs() || !this.panelMode(),
+  );
+  /** The profile belongs to the discussion: folded away in "Fragen", and back as it was. */
+  protected readonly detailShown = computed(() => this.ui.detailOpen() && this.view() === 'discussion');
   /** Bumped per repository recording asked for, so a slow one never replaces a later choice. */
   private opening = 0;
 
@@ -434,7 +462,14 @@ export class DiscussionPage implements OnInit {
       hasContent: !!this.study().guide || this.transcript().clips.length > 0,
     });
   });
-  protected readonly status = computed<ShellStatus & { title: string | null }>(() => {
+  protected readonly status = computed(() => ({
+    ...this.light(),
+    // The page's session is an instance of its own: the light is about that one.
+    session: this.discussion.session,
+    appName: 'Gruppendiskussion',
+    appVersion: APP_VERSION,
+  }));
+  private readonly light = computed<{ state: DsStatusState; label: string; title: string | null }>(() => {
     // The session is on its way to where the page already points: said before anything else.
     // (Not while it only works on what it was handed: that is "Arbeitet …", as ever.)
     if (this.inHub() && this.binding.syncing() && !this.binding.settling()) {
@@ -622,7 +657,7 @@ export class DiscussionPage implements OnInit {
     // `resetSession=1`: start the app's session over (also with a token this tab still holds,
     // e.g. coming back from the login that "Sitzung neu starten" asked for). Leaves the page.
     if (!this.isDemo() && this.launch.address()?.resetSession && this.auth.signedIn()) {
-      void this.launcher.open();
+      void this.launcher.open().then(() => this.signInIfOver());
       return;
     }
     if (this.isDemo()) {
@@ -640,7 +675,7 @@ export class DiscussionPage implements OnInit {
         void this.followLaunched();
       } else if (this.appPicked()) {
         this.ui.resetPosition();
-        void this.discussion.launchApp();
+        void this.launchApp();
       } else if (this.sessionComing) {
         void this.discussion.prepare();
       }
@@ -657,7 +692,22 @@ export class DiscussionPage implements OnInit {
     const token = this.launch.sessionToken();
     if (token) return this.discussion.attach(token);
     if (!this.launch.expired()) return;
-    if (this.launch.mode() === 'login' && this.appPicked()) return this.discussion.launchApp();
+    if (this.launch.mode() === 'login' && this.appPicked()) return this.launchApp();
+    this.signIn();
+  }
+
+  /** Launches the picked app; a login that ran out meanwhile is asked for. */
+  private async launchApp(): Promise<void> {
+    await this.discussion.launchApp();
+    this.signInIfOver();
+  }
+
+  private signInIfOver(): void {
+    if (!this.auth.signedIn()) this.signIn();
+  }
+
+  /** To the login, and back to this address. */
+  private signIn(): void {
     void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
   }
 
@@ -760,7 +810,7 @@ export class DiscussionPage implements OnInit {
   }
 
   /**
-   * Shows the discussion or its analysis outside the hub; a player running stops on the way out.
+   * Shows the discussion or the questions about it outside the hub; a player running stops on the way out.
    * In the hub the tabs are areas of the session binding (`lsArea`) and need no handler.
    */
   protected show(view: 'discussion' | 'analysis'): void {

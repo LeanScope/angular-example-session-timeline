@@ -164,9 +164,9 @@ and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
 
 ### With the token of a running session
 
-`/?variant=token` (linked on the login page and `/apps`; also `/connect`) takes the token, or the whole address, of a
-session that is already running, and joins it without a login. The token never gets onto the app's
-address: it is kept in the tab's sessionStorage only. The page is `SessionConnectPage` of
+`/?variant=token` (linked on `/apps`; also `/connect`) takes the token, or the whole address, of a
+session that is already running, and joins it. It asks for a login first. The token never gets onto
+the app's address: it is kept in the tab's sessionStorage only. The page is `SessionConnectPage` of
 `@leanscope/app-kit-angular/ui`.
 
 An app resource with `variant = token` (agent server 0.220.0) starts with this page when it is
@@ -182,8 +182,9 @@ The agent server's `run-choreo` plugin can open this app instead of its own UI:
 
 The plugin creates the session itself and opens `http://localhost:4201/?sessionToken=<token>`.
 The discussion page then
-calls `session.attach(token)` instead of `start()` and opens the session's start gate. Attaching
-needs no login and no choreo guid: the session token authorizes every session route.
+calls `session.attach(token)` instead of `start()` and opens the session's start gate, after the login
+(`loginRequired`; none inside a host's iframe). Attaching needs no choreo guid: the session token
+authorizes every session route.
 The agent server must be the one in `environment.leanscope.agentServerUrl`; any other server
 answers "does not know this session".
 
@@ -309,7 +310,9 @@ URL and anon key) is public by nature, so the app can be deployed as a static si
   host has to do is in [docs/hosting-apps.md](docs/hosting-apps.md). On a build server, set the names
   from the first part of `.env.example` as environment variables, never a token or an LLM key.
 - Every signed-in member of the repository spends the agent server's keys, not their own.
-- A URL with `?sessionToken=…` opens without a login: that token alone authorizes its session.
+- A URL with `?sessionToken=…` asks for a login too (`loginRequired` in `environment.ts`), except
+  inside a host's iframe. A launch from LeanScope brings the login along. The agent server itself
+  still accepts the token alone, so treat such a URL as a secret.
 
 ## Other coding agents
 

@@ -105,7 +105,7 @@ describe('the recordings app on its session binding', () => {
 
   it('says in German where the session still is, and what it did not take', () => {
     expect(stuckText({ wanted: { area: 'home' }, sessionArea: 'analysis', reason: 'blocked' })).toBe(
-      'Die Sitzung ist noch in der Analyse und hat den Wechsel nicht übernommen.',
+      'Die Sitzung ist noch in den Fragen und hat den Wechsel nicht übernommen.',
     );
     expect(
       stuckText({ wanted: { area: 'browse', values: { recording: 'rec-1' } }, sessionArea: 'browse', reason: 'refused' }),

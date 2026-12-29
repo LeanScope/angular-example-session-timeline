@@ -18,7 +18,7 @@ function guard(query: Record<string, string>, built = '') {
       provideRouter([]),
       { provide: APP_ENV, useValue: { ...EMPTY_APP_ENV, demo: built } },
       { provide: LeanScopeAuthService, useValue: { signedIn: () => false } },
-      { provide: LeanScopeLaunch, useValue: { sessionToken: () => null } },
+      { provide: LeanScopeLaunch, useValue: { loginHandover: () => null, sessionToken: () => null } },
     ],
   });
   const route = { queryParamMap: convertToParamMap(query) } as ActivatedRouteSnapshot;

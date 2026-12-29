@@ -42,6 +42,9 @@ export const environment: { leanscope: LeanScopeConfig; app: AppEnv } = {
     /** Language the session speaks, e.g. 'en' or 'de'. */
     locale: 'de',
 
+    /** A session token alone does not open the app, except inside a host's iframe. */
+    loginRequired: true,
+
     ...fromEnv,
   },
 };

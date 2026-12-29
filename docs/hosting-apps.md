@@ -33,7 +33,7 @@ Any static host works. It has to do three things:
 
 Also add the subdomain to the redirect URLs of the LeanScope login (Supabase). A login is stored
 per origin: someone who opens two apps directly signs in once in each. Launched from LeanScope, an
-app gets its session with the address and asks for no login.
+app gets its session with the address and takes the user's login along (agent server 0.222.0).
 
 ## LeanScope
 

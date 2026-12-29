@@ -1,17 +1,28 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { LEANSCOPE_FETCH, LeanScopeLaunch, provideLeanScope } from '@leanscope/app-kit-angular';
+import { environment } from '../environments/environment';
 import { routes } from './app.routes';
 import { APP_ENV, EMPTY_APP_ENV } from './features/app-env';
 
 /** Opens the app at `query`, as LeanScope does: the token is captured before the first navigation. */
-async function open(query: string) {
+async function open(query: string, { signedIn = false } = {}) {
+  if (signedIn) {
+    const login = { email: 'a@b.de', accessToken: 'jwt', expiresAt: Date.now() + 3_600_000 };
+    sessionStorage.setItem('leanscope.auth', JSON.stringify(login));
+  }
   const fetch = vi.fn(async () => new Response('{}', { status: 200 }));
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes, withComponentInputBinding()),
-      provideLeanScope({ agentServerUrl: 'https://agents.example', choreoScenarioGuid: '', repositoryId: '', locale: 'de' }),
+      provideLeanScope({
+        agentServerUrl: 'https://agents.example',
+        choreoScenarioGuid: '',
+        repositoryId: '',
+        locale: 'de',
+        loginRequired: environment.leanscope.loginRequired,
+      }),
       { provide: LEANSCOPE_FETCH, useValue: fetch },
       { provide: APP_ENV, useValue: EMPTY_APP_ENV },
     ],
@@ -28,7 +39,7 @@ describe('the entry variants', () => {
   afterEach(() => sessionStorage.clear());
 
   it('token: shows the page that joins a session, not the session of the launch', async () => {
-    const { page, fetch } = await open(`${APP}&variant=token&sessionToken=launched`);
+    const { page, fetch } = await open(`${APP}&variant=token&sessionToken=launched`, { signedIn: true });
     expect(page.querySelector('ls-session-connect-page h1')?.textContent).toBe('Mit laufender Session verbinden');
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -39,8 +50,20 @@ describe('the entry variants', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('the login page leads to the page that joins a session', async () => {
-    const { page } = await open('?variant=login&repo=7&app=an-app');
-    expect(page.querySelector('.connect a')?.getAttribute('href')).toBe('/?variant=token');
+  it('token: asks for the login first, and comes back to the page', async () => {
+    const { page } = await open(`${APP}&variant=token`);
+    expect(page.querySelector('app-login-page')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toContain(encodeURIComponent('variant=token'));
+  });
+});
+
+describe('a session token on the address', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it('waits for the login, off the address', async () => {
+    const { page } = await open('?repo=7&app=an-app&sessionToken=secret');
+    expect(page.querySelector('app-login-page')).not.toBeNull();
+    expect(TestBed.inject(Router).url).not.toContain('secret');
+    expect(TestBed.inject(LeanScopeLaunch).sessionToken()).toBe('secret');
   });
 });

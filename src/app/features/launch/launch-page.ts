@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { DsButton } from '@leanscope/app-kit-angular/design-system';
+import { AccountMenu } from '@leanscope/app-kit-angular/ui';
 import { BrandService } from '@leanscope/app-kit-angular/design-system';
 import type { AppSummary } from '@leanscope/app-kit-angular';
 import { AppsError, LeanScopeAppsService } from '@leanscope/app-kit-angular';
@@ -25,7 +25,7 @@ interface RepositoryGroup {
 @Component({
   selector: 'app-launch-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsButton, RouterLink],
+  imports: [AccountMenu, RouterLink],
   template: `
     <header>
       @if (brand().wordmark; as wordmark) {
@@ -33,10 +33,7 @@ interface RepositoryGroup {
       } @else {
         <img class="logo" [src]="brand().logo" [alt]="brand().name" />
       }
-      <span class="account">
-        {{ auth.email() }}
-        <button ds-button variant="ghost" type="button" (click)="signOut()">Abmelden</button>
-      </span>
+      <ls-account-menu />
     </header>
 
     <h1>Was möchten Sie öffnen?</h1>
@@ -96,13 +93,6 @@ interface RepositoryGroup {
     .logo {
       width: auto;
       height: 2rem;
-    }
-    .account {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      color: var(--color-muted);
-      font-size: var(--text-sm);
     }
     h1 {
       margin: var(--space-4) 0 0;
@@ -173,7 +163,7 @@ interface RepositoryGroup {
   `,
 })
 export class LaunchPage implements OnInit {
-  protected readonly auth = inject(LeanScopeAuthService);
+  private readonly auth = inject(LeanScopeAuthService);
   protected readonly brand = inject(BrandService).brand;
   private readonly apps = inject(LeanScopeAppsService);
   private readonly launch = inject(LeanScopeLaunch);
@@ -212,11 +202,6 @@ export class LaunchPage implements OnInit {
     });
   }
 
-  protected signOut(): void {
-    this.auth.signOut();
-    void this.router.navigate(['/login']);
-  }
-
   private async load(): Promise<void> {
     try {
       const apps = await this.apps.list();
@@ -224,6 +209,11 @@ export class LaunchPage implements OnInit {
       if (apps.length === 1) return this.open(apps[0]);
       this.list.set(apps);
     } catch (err) {
+      // The login ran out, and nothing here works without one.
+      if (!this.auth.signedIn()) {
+        void this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
+        return;
+      }
       this.error.set(
         err instanceof AppsError && err.status === 404
           ? 'Dieser Agent-Server kennt noch keine Apps (GET /api/v1/apps fehlt).'

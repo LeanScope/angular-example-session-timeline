@@ -3,9 +3,10 @@
 A **Custom Agentic Session App** ("app") is a web app built on a LeanScope choreo, deployed on a
 customer's own domain, for example `https://group-discussion.mindline.centigrade.de/`. LeanScope
 classic installs an app as a resource in a repository, shows one tile per installed app on its
-home screen, and opens the app with a running session. No login token ever goes into a URL.
+home screen, and opens the app with a running session. No login token ever goes into a URL: the
+user's login follows through a one-time code (§3).
 
-This app implements the contract of **agent server 0.209.0**. The server's own description:
+This app implements the contract of **agent server 0.222.0**. The server's own description:
 `leanscope-agent-server/docs/apps.md`, `docs/clean-app-urls.md`, `docs/recordings-app-hub-flow.md`
 and `docs/step-comments.md`.
 
@@ -52,7 +53,7 @@ Everything else stays where it already is. Do not copy it onto the app resource:
 The server opens the app at its page, with the app's address as query parameters:
 
 ```
-<uiBaseUrl>?repo=2449&app=<app ref>&choreo=<running choreo ref>&sessionToken=…
+<uiBaseUrl>?repo=2449&app=<app ref>&choreo=<running choreo ref>&sessionToken=…&loginCode=…
 ```
 
 - `choreo` names the choreo the session runs (the entry, or the task it continued into). The app
@@ -61,6 +62,12 @@ The server opens the app at its page, with the app's address as query parameters
 - **The token is no part of the address.** The app takes `sessionToken` off the address bar on
   arrival and keeps it in this tab's `sessionStorage`, bound to `repo/app`. A token is never
   reused for another app and never kept in `localStorage`: resuming is the server's job (§3).
+- **`loginCode` leaves the address bar with it** (agent server 0.222.0). Only a launch by a user who
+  is signed in to LeanScope carries one. The app exchanges it for the login right away (§3).
+- **Outside a frame the app asks for a login, with or without a token** (`loginRequired`): a token
+  that was pasted, scanned as a QR code or came with a link waits in the tab, and its session opens
+  after the login. Inside a host's iframe the token is enough. This is a rule of the app: the agent
+  server still accepts the token by itself.
 - **Without a token the URL is the app's address**: opened by a signed-in user, it launches the
   app (§3); not signed in, it leads to the login and back.
 - `variant=token|login` says which screen the app starts with, usually set on the app resource (§1).
@@ -103,7 +110,7 @@ All three take the user's LeanScope login as Bearer.
 **Launch.** `appRef` comes straight from `app=`, so no lookup is needed. `overrides.choreo` (from
 `choreo=`) enters a task the entry choreo offers; leave `overrides` out when the URL names none.
 The app then leaves for `url` (`location.replace`), which brings the token back to attach. Classic
-never builds the app URL itself.
+never builds the app URL itself, and opens `url` unchanged: it carries the one-time `loginCode`.
 
 | Error | Meaning |
 |---|---|
@@ -124,8 +131,17 @@ counts as live.
 
 **Reset** errors: `409 not-account-scoped`, `403 no-account-session`, `502 reset-incomplete`.
 
-**Why no login token travels.** Only the session token is in the URL, and only until the page
-reads it. The session is the capability: every read and every comment runs on that token.
+**The login comes along** (agent server 0.222.0). `POST /api/v1/apps/login-code`
+`{ sessionToken, loginCode }` answers `{ accessToken, email, expiresAt }` (milliseconds), once, within a
+minute of the launch; afterwards, or with another session's token, `404
+unknown-login-code`. The app then shows who is signed in and asks for no login. There is no refresh
+token: when this login runs out (after about an hour), the session goes on, and the next launch from
+the app asks for a login. Without a usable code the app shows the login page and opens the session
+afterwards.
+
+**Why no login token travels.** Only the session token and the code are in the URL, and only until
+the page reads them; the code is worthless after its first use. The session is the capability: every
+read and every comment runs on its token.
 
 ## 4. What the app does with the session token
 
