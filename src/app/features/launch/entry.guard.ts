@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Router, type CanActivateFn } from '@angular/router';
 import { LEANSCOPE_CONFIG } from '@leanscope/app-kit-angular';
-import { LeanScopeLaunch } from '@leanscope/app-kit-angular';
+import { LeanScopeLaunch, supportModeOf, supportModeParams } from '@leanscope/app-kit-angular';
 import { APP_ENV } from '../app-env';
 import { demoOrAuthGuard } from '../discussion/demo';
 
@@ -14,16 +14,17 @@ import { demoOrAuthGuard } from '../discussion/demo';
  * - a build-time choreo or repository (LEANSCOPE_CHOREO_SCENARIO_GUID, LEANSCOPE_REPOSITORY_ID:
  *   local development, or a deployment for one repository).
  *
- * Otherwise (a deployed app opened directly) it goes to `/?variant=token`, where the token of a
- * running session opens it. Apps are normally opened from LeanScope; the list of all apps the user
- * reaches (`/apps`) is no page of one app, so nothing leads there.
+ * Otherwise (the app opened directly) it goes to `/?variant=apps`: the app resources that open at
+ * this app's address, to start one. The address then names the app, which the page needs for its
+ * whole state. Apps are normally opened from LeanScope.
  */
 export const entryGuard: CanActivateFn = (route, state) => {
   const launch = inject(LeanScopeLaunch);
   const params = route.queryParamMap;
   // The address may have changed inside the app (e.g. a tile on `/apps`): a token for another
   // app is forgotten then.
-  launch.locate(new URL(state.url, 'http://app.local').search);
+  const search = new URL(state.url, 'http://app.local').search;
+  launch.locate(search);
   const direct =
     !!launch.address() ||
     !!launch.sessionToken() ||
@@ -32,7 +33,9 @@ export const entryGuard: CanActivateFn = (route, state) => {
     !!params.get('recording')?.trim() ||
     !!inject(APP_ENV).demo.trim() ||
     builtFor(inject(LEANSCOPE_CONFIG));
-  return direct ? demoOrAuthGuard(route, state) : inject(Router).createUrlTree(['/'], { queryParams: { variant: 'token' } });
+  return direct
+    ? demoOrAuthGuard(route, state)
+    : inject(Router).createUrlTree(['/'], { queryParams: { variant: 'apps', ...supportModeParams(supportModeOf(search)) } });
 };
 
 function builtFor(config: { choreoScenarioGuid?: string; repositoryId?: string }): boolean {

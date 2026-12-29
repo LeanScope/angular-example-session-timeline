@@ -70,7 +70,7 @@ The server opens the app at its page, with the app's address as query parameters
   server still accepts the token by itself.
 - **Without a token the URL is the app's address**: opened by a signed-in user, it launches the
   app (§3); not signed in, it leads to the login and back.
-- `variant=token|login` says which screen the app starts with, usually set on the app resource (§1).
+- `variant=token|login|apps` says which screen the app starts with, usually set on the app resource (§1).
   It goes before a `sessionToken` on the same address, whose session is then not opened.
   - `token`: the page that joins a running session by its token.
   - `login`: the login, unless the user is signed in already.
@@ -238,9 +238,9 @@ app's team when classic is served from another origin.
 ## 8. Without classic
 
 The same app works on its own: its page asks the user to sign in with their LeanScope account.
-An address with `repo` and `app` launches that app resource. Opened without either, the app asks for
-the token or the address of a running session (`/?variant=token`).
+An address with `repo` and `app` launches that app resource. Opened without either, the app
+lists the app resources whose theme names the app's own address as `uiBaseUrl` (`/?variant=apps`, agent
+server 0.224.0), and launches the one picked. `/?variant=token` joins a running session instead.
 
-A list of all apps a login reaches (`GET /api/v1/apps`) covers every repository, so it is no part of
-one app. The page `/apps` still has it, for local development only: nothing links to it, and a web
+A list of the apps of every address is no part of one app. The page `/apps` still has it, for local development only: nothing links to it, and a web
 host that serves only `/` does not reach it.
