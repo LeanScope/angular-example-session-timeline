@@ -96,6 +96,18 @@ describe('DiscussionPage', () => {
     expect(el.querySelector('#persona-sidebar')!.hasAttribute('inert')).toBe(false);
   });
 
+  it('goes back to the discussion on "Home", and leaves the shell nothing behind', async () => {
+    const { fixture, tabs } = await open({ demo: true });
+    const shell = TestBed.inject(ShellContext);
+    tabs()[1].click();
+    await fixture.whenStable();
+    shell.home()!();
+    await fixture.whenStable();
+    expect(tabs()[0].getAttribute('aria-current')).toBe('page');
+    fixture.destroy();
+    expect(shell.home()).toBeNull();
+  });
+
   it('gives the shell a light about its own session; embedded, the light is in the bar', async () => {
     const { fixture, el } = await open({ demo: true });
     const status = TestBed.inject(ShellContext).status()!;

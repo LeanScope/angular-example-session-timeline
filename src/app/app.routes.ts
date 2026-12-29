@@ -41,7 +41,7 @@ export const routes: Routes = [
     loadComponent: () => import('@leanscope/app-kit-angular/ui').then((m) => m.AppShell),
     // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
     // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate`) opens
-    // without a login. A deployed app opened directly goes on to `/apps` (see entryGuard).
+    // without a login. A deployed app opened directly goes on to `/?variant=token` (see entryGuard).
     canActivate: [entryGuard],
     children: [
       {
@@ -53,7 +53,8 @@ export const routes: Routes = [
     ],
   },
   {
-    // The app resources (Custom Agentic Session Apps) of this app the user reaches.
+    // Every app resource (Custom Agentic Session App) the user reaches, in all repositories. For
+    // local development: nothing links here.
     path: 'apps',
     canActivate: [authGuard],
     loadComponent: () => import('./features/launch/launch-page').then((m) => m.LaunchPage),

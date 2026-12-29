@@ -39,9 +39,9 @@ const target = (result: unknown) =>
   result instanceof UrlTree ? TestBed.inject(Router).serializeUrl(result) : result;
 
 describe('entryGuard', () => {
-  it('sends a deployed app opened directly to the app picker', () => {
+  it('sends a deployed app opened directly to the page that takes a session token', () => {
     configure({ signedIn: true });
-    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(), state)))).toBe('/apps');
+    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(), state)))).toBe('/?variant=token');
   });
 
   it('keeps the start page for a demo and for a build-time choreo or repository', () => {
@@ -75,10 +75,10 @@ describe('entryGuard with an app address', () => {
     expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url))))).toBe(true);
   });
 
-  it('sends an address without a repository number to the app picker', () => {
+  it('sends an address without a repository number to the page that takes a session token', () => {
     configure({ signedIn: true });
     const url = '/?repo=apps&app=x';
-    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url))))).toBe('/apps');
+    expect(target(TestBed.runInInjectionContext(() => entryGuard(routeOf(query(url)), at(url))))).toBe('/?variant=token');
     expect(TestBed.inject(LeanScopeLaunch).address()).toBeNull();
   });
 });

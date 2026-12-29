@@ -238,6 +238,9 @@ app's team when classic is served from another origin.
 ## 8. Without classic
 
 The same app works on its own: its page asks the user to sign in with their LeanScope account.
-`/apps` lists every app resource the login reaches (`GET /api/v1/apps`) and opens the one picked
-at `?repo=<id>&app=<_guid>`, which launches it. An address with `repo` and `app` opens one
-directly after login.
+An address with `repo` and `app` launches that app resource. Opened without either, the app asks for
+the token or the address of a running session (`/?variant=token`).
+
+A list of all apps a login reaches (`GET /api/v1/apps`) covers every repository, so it is no part of
+one app. The page `/apps` still has it, for local development only: nothing links to it, and a web
+host that serves only `/` does not reach it.
