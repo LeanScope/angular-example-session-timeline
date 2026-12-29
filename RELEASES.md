@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.30.1 — 2026-12-29
+
+- **The list of apps moves while it is read**: the brand's busy line, as in the chat, stands before the
+  text (`@leanscope/app-kit-angular` 1.0.0-rc.12).
+
 ## 0.30.0 — 2026-12-29
 
 - **Opened directly, the app lists the apps that open at its own address** after the login, and starts the
