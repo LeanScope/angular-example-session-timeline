@@ -30,7 +30,7 @@ you're on.
    with the `model-a-choreo` skill when the user describes a new use case.
 3. **Configure the app.** Ask the user to copy `.env.example` to `.env` and fill in the login values
    themselves (see "Secrets"). Repository and choreo are no settings: the app runs the app resource
-   LeanScope opens it for, or the one picked at `/apps` (see "Launch from LeanScope classic"). While
+   LeanScope opens it for, or locally the one picked at `/apps` (see "Launch from LeanScope classic"). While
    the choreo has no app resource yet, `.env` may name it for local development:
    `LEANSCOPE_CHOREO_SCENARIO_GUID` (its `_guid`) and `LEANSCOPE_REPOSITORY_ID`; give the user both
    values, and never hardcode them in `src/environments/environment.ts`.
@@ -89,8 +89,8 @@ choreo, session arguments such as `sessionScope = account`). LeanScope classic l
 and opens the `uiBaseUrl` of the app's theme (an app →REFERENCES→ Theme edge; the app's choreos
 attach none) with the app's address,
 `?repo=<id>&app=<app ref>&choreo=<running choreo ref>&sessionToken=…`. The same address without a
-token launches the app for the signed-in user; opened directly, the app lists the app resources at
-`/apps` after login. `&supportMode=off|reactive|proactive|dev` on that address keeps the agent
+token launches the app for the signed-in user; opened directly, the app asks
+for the token of a running session (`/?variant=token`) after login. `&supportMode=off|reactive|proactive|dev` on that address keeps the agent
 server's support widget on the page for the whole session (anything but `off`); the app carries it
 through every navigation and launch (`docs/apps-contract.md`). `AppAddress` (`@leanscope/app-kit-angular`) is the only place that knows
 this URL scheme; `LeanScopeLaunch` knows which way the app was opened and which repository and

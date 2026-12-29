@@ -196,7 +196,7 @@
       <!-- The app's session could not start (e.g. an unknown app or choreo in the URL). -->
       <div class="hub-panel start-panel">
         <p class="error" role="alert">{{ failure }}</p>
-        <button ds-button variant="secondary" type="button" (click)="toApps()">Zu den Apps</button>
+        <button ds-button variant="secondary" type="button" (click)="toConnect()">Mit laufender Session verbinden</button>
       </div>
     } @else if (stageWaiting(); as label) {
       <!-- Nothing to show yet (the session starting, a recording loading): the brand's busy mark. -->

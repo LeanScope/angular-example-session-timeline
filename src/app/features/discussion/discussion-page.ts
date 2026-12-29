@@ -17,7 +17,7 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { DsButton, DsIcon, type DsStatusState } from '@leanscope/app-kit-angular/design-system';
-import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
+import { LEANSCOPE_CONFIG, missingSessionConfig } from '@leanscope/app-kit-angular';
 import { RepositoryResourcesService, isUnreachableRead } from '@leanscope/app-kit-angular';
 import { AppLauncher, type LaunchTarget } from '@leanscope/app-kit-angular';
 import { APP_URL_PARAMS, appAddressParams, supportModeParams } from '@leanscope/app-kit-angular';
@@ -425,7 +425,7 @@ export class DiscussionPage implements OnInit {
   private readonly appPicked = computed(() => !this.isDemo() && !!this.launch.address());
   /** What a discussion of its own needs. */
   protected readonly missing = computed(() =>
-    this.recorded() || this.attached() || this.appPicked() ? [] : missingConfig(this.config),
+    this.recorded() || this.attached() || this.appPicked() ? [] : missingSessionConfig(this.config),
   );
   protected readonly notice = signal<string | null>(null);
 
@@ -545,6 +545,12 @@ export class DiscussionPage implements OnInit {
     // The breadcrumb of the app shell (if there is one): Home › Gruppendiskussion › <guide>.
     const shell = this.shell;
     effect(() => shell.status.set(this.status()));
+    // "Home" and the logo: the discussion without a recording, in the same session.
+    shell.home.set(() => {
+      this.show('discussion');
+      // A hub's tab follows its session, which goes back to the recordings to pick from.
+      if (this.recordingCrumb() || this.view() === 'analysis') this.clearRecording();
+    });
     // In the hub, the recording shown is the session's (`hubRecording`): loaded when it changes,
     // taken off the page while the session asks for one. The address never drives which it is.
     effect(() => {
@@ -570,6 +576,7 @@ export class DiscussionPage implements OnInit {
     });
     inject(DestroyRef).onDestroy(() => {
       shell.status.set(null);
+      shell.home.set(null);
       this.widget.hide();
     });
     // The session's chat shows in the agent server's support widget, only when the address asks
@@ -885,9 +892,11 @@ export class DiscussionPage implements OnInit {
     void this.router.navigate(['/login'], { queryParams: { returnUrl } });
   }
 
-  /** Out of an app that could not start: to the app resources the user reaches. */
-  protected toApps(): void {
-    void this.router.navigate(['/apps'], { queryParams: supportModeParams(this.supportMode()) });
+  /** Out of an app that could not start: to the page that joins a running session. */
+  protected toConnect(): void {
+    void this.router.navigate(['/'], {
+      queryParams: { variant: 'token', ...supportModeParams(this.supportMode()) },
+    });
   }
 
   /** Reads the released recordings again, after they could not be read. */

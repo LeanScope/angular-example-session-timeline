@@ -154,12 +154,13 @@ What the app does with it (`AppAddress`, `LeanScopeLaunch` and `AppLauncher` of
   repository only through the session's routes. See [docs/apps-contract.md](docs/apps-contract.md).
 
 Opened directly, a deployed app (built without `LEANSCOPE_CHOREO_SCENARIO_GUID` and
-`LEANSCOPE_REPOSITORY_ID`) asks for a login. `/apps` then lists every app resource the user reaches,
-and picking one opens `?repo=<id>&app=<_guid>`, which launches it.
+`LEANSCOPE_REPOSITORY_ID`) asks for a login and then for the token of a running session (below).
+Apps are normally opened from LeanScope. For local development, `/apps` lists every app resource the
+user reaches, and picking one opens `?repo=<id>&app=<_guid>`, which launches it; nothing links there.
 
 ### With the token of a running session
 
-`/?variant=token` (linked on `/apps`; also `/connect`) takes the token, or the whole address, of a
+`/?variant=token` (the start of an app opened directly; also `/connect`) takes the token, or the whole address, of a
 session that is already running, and joins it. It asks for a login first. The token never gets onto
 the app's address: it is kept in the tab's sessionStorage only. The page is `SessionConnectPage` of
 `@leanscope/app-kit-angular/ui`.
@@ -211,7 +212,7 @@ shows its own form for the same question; whichever answers first wins.
 ## Replay a choreo from the app
 
 You don't need LeanScope Classic, or an app resource, to try a choreo. Add these two names to your
-`.env` (local development only; `/` then always opens this choreo, not `/apps`), and the red Play
+`.env` (local development only; `/` then always opens this choreo), and the red Play
 button on the timeline ("Diskussion starten") creates the session itself:
 
 - `LEANSCOPE_CHOREO_SCENARIO_GUID`: the choreo, e.g. a recorded group discussion

@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.29.0 — 2026-12-29
+
+- **Opened directly, the app asks for the token of a running session** after the login. It used to list
+  every app of every repository the user reaches. Opening it from LeanScope is unchanged. The list is
+  still at `/apps` for local development, but nothing links there.
+- **"Home" and the logo stay in the open session**: they lead to the discussion and close a recording.
+- An app that cannot start offers "Mit laufender Session verbinden" (was "Zu den Apps").
+- **`/setup` asks only for the login's two values.** Starting a choreo named in `.env` still says when
+  the choreo or the repository is missing.
+- The app installs `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.10.
+
 ## 0.28.1 — 2026-12-29
 
 - **`.env.example` lists only what the app needs**: the login's URL and anon key, and optionally the

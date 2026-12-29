@@ -1,8 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
+import { LEANSCOPE_CONFIG, missingConfig, missingSessionConfig } from '@leanscope/app-kit-angular';
 
-/** Start page: shows whether the app is configured and starts a session. */
+/**
+ * Setup page: shows whether the app is configured. With a choreo of its own in `.env` (local
+ * development) it also starts a session of it.
+ */
 @Component({
   selector: 'app-home-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -14,11 +17,16 @@ import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
       coding agent to build your MVP screens around it.
     </p>
 
-    @if (missing.length === 0) {
+    @if (ownChoreo) {
       <p>
         Choreo: <code>{{ config.choreoScenarioGuid }}</code>
       </p>
       <a class="button" routerLink="/session">Start session</a>
+    } @else if (missing.length === 0) {
+      <p>
+        The setup is complete. Open the app from LeanScope, or
+        <a routerLink="/" [queryParams]="{ variant: 'token' }">join a running session</a>.
+      </p>
     } @else {
       <section class="setup" aria-labelledby="setup-title">
         <h2 id="setup-title">Finish the setup</h2>
@@ -28,10 +36,6 @@ import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
             <li>{{ item }}</li>
           }
         </ul>
-        <p>
-          Don't know your choreo's guid? Ask your coding agent:
-          <em>"Show me the choreos in my LeanScope repository."</em>
-        </p>
       </section>
     }
   `,
@@ -49,4 +53,6 @@ import { LEANSCOPE_CONFIG, missingConfig } from '@leanscope/app-kit-angular';
 export class HomePage {
   protected readonly config = inject(LEANSCOPE_CONFIG);
   protected readonly missing = missingConfig(this.config);
+  /** Whether `.env` names a choreo and its repository. */
+  protected readonly ownChoreo = missingSessionConfig(this.config).length === 0;
 }
