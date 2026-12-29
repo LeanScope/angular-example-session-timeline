@@ -61,7 +61,7 @@ export function activityLabel(tool?: string, title?: string): string | null {
 }
 
 /**
- * The "Analyse" tab: questions about the recording shown, asked through the hub session's
+ * The "Fragen" tab: questions about the recording shown, asked through the hub session's
  * 🔎 Aufnahme befragen task, and the session's qualitative answers (Markdown).
  *
  * A question is the value of the binding's `question` slot: setting it takes the session into

@@ -1,7 +1,6 @@
 import { Routes } from '@angular/router';
 import { HomePage } from './pages/home/home-page';
 import { StarterLayout } from './pages/layout/starter-layout';
-import { AppShell } from './features/shell/app-shell';
 import { authGuard, entryVariantGuard } from '@leanscope/app-kit-angular';
 import { entryGuard } from './features/launch/entry.guard';
 
@@ -14,9 +13,10 @@ export const routes: Routes = [
     title: 'Anmelden',
   },
   {
-    // Joins a running session with its token or address, pasted into a masked field. No guard: the
-    // token is the authorization.
+    // Joins a running session with its token or address, pasted into a masked field, after the
+    // login (`loginRequired`): the session then opens right away.
     path: 'connect',
+    canActivate: [authGuard],
     loadComponent: () =>
       import('@leanscope/app-kit-angular/ui').then((m) => m.SessionConnectPage),
     title: 'Mit Session verbinden',
@@ -28,16 +28,17 @@ export const routes: Routes = [
     path: '',
     pathMatch: 'full',
     canMatch: [entryVariantGuard('token')],
+    canActivate: [authGuard],
     loadComponent: () =>
       import('@leanscope/app-kit-angular/ui').then((m) => m.SessionConnectPage),
     title: 'Mit Session verbinden',
   },
   {
-    // The app shell (header with logo and breadcrumb). To drop it, replace this route
+    // The app shell of the kit (logo, breadcrumb, session light, account). To drop it, replace this route
     // by its children. Embedded in an iframe it steps aside on its own (see ShellContext).
     path: '',
     pathMatch: 'full',
-    component: AppShell,
+    loadComponent: () => import('@leanscope/app-kit-angular/ui').then((m) => m.AppShell),
     // An app address (`?repo=…&app=…[&choreo=…]`, see leanscope/app-address.ts) runs that app
     // resource. A file demo (`npm run demo:wahlplakate`, or `?demo=wahlplakate`) opens
     // without a login. A deployed app opened directly goes on to `/apps` (see entryGuard).

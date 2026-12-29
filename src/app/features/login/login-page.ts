@@ -55,9 +55,6 @@ import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
         {{ busy() ? 'Anmelden …' : 'Anmelden' }}
       </button>
     </form>
-    <p class="connect">
-      Ohne Konto? <a routerLink="/" [queryParams]="{ variant: 'token' }">Mit laufender Session verbinden</a>
-    </p>
   `,
   styles: `
     :host {
@@ -67,7 +64,7 @@ import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
       gap: var(--space-4);
       min-height: 100dvh;
       padding: var(--space-4);
-      background: linear-gradient(180deg, var(--color-bg) 0%, var(--color-surface-sunken) 100%);
+      background: var(--page-background);
     }
     .card {
       display: grid;
@@ -125,15 +122,6 @@ import { LeanScopeAuthService } from '@leanscope/app-kit-angular';
     }
     button {
       margin-top: var(--space-2);
-    }
-    .connect {
-      margin: 0;
-      color: var(--color-muted);
-      font-size: var(--text-sm);
-      text-align: center;
-    }
-    .connect a {
-      color: var(--color-text);
     }
   `,
 })

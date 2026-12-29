@@ -29,7 +29,7 @@ const INTRO =
   'Frag nach Themen, Stimmungen oder einzelnen Personen. Die Antworten stützen sich auf Zitate aus der Aufnahme.';
 
 /**
- * The "Analyse" tab: ask questions about the recording picked and read the session's
+ * The "Fragen" tab: ask questions about the recording picked and read the session's
  * qualitative answers (themes and quotes, no charts). Driven by the hub session's
  * 🔎 Aufnahme befragen task (`AnalysisState` and the session binding, both provided by the page).
  *
@@ -56,7 +56,7 @@ const INTRO =
       <!-- No recording known, and the session is not in the task: one is picked first. A session
            that is in the task is asked, whatever the page knows of its recording. -->
       <div class="empty">
-        <ds-icon name="chart" />
+        <ds-icon name="spark" />
         <p>Wähle zuerst eine Aufnahme, dann kannst du ihr Fragen stellen.</p>
         <button ds-button variant="secondary" type="button" (click)="pickRecording.emit()">Aufnahme wählen</button>
       </div>
@@ -136,6 +136,8 @@ const INTRO =
     }
   `,
   styles: `
+    @use '@leanscope/app-kit-angular/styles/mixins' as ls;
+
     :host {
       display: flex;
       flex: 1;
@@ -192,7 +194,7 @@ const INTRO =
       bottom: 0;
       margin-top: auto;
       padding: var(--space-4) 0 var(--space-5);
-      background: linear-gradient(to bottom, transparent, var(--color-bg) 35%);
+      @include ls.page-fade;
     }
     .ask-tools {
       /* Three columns, so the middle button stays centred whether or not the others show. */

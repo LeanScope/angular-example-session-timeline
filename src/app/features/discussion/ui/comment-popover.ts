@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
-import { DsButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
+import { DsButton, DsConfirmButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
 import { STEP_COMMENT_TEXT_MAX } from '@leanscope/app-kit-angular';
 import { CommentService } from '../state/comment.service';
 
@@ -32,13 +32,13 @@ const CARET_INSET = 24;
 
 /**
  * The comments of one phrase, under its pill in the timeline's comments row: the list (oldest
- * first, each with a delete button), a text field (1–4000 characters) and "Kommentieren".
+ * first, each with a delete button that asks first), a text field (1–4000 characters) and "Kommentieren".
  * Reads and writes through `CommentService`; its errors show here, never swallowed.
  */
 @Component({
   selector: 'app-comment-popover',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, DsButton, DsIcon],
+  imports: [ReactiveFormsModule, DsButton, DsConfirmButton, DsIcon],
   host: {
     role: 'dialog',
     'aria-modal': 'false',
@@ -75,18 +75,11 @@ const CARET_INSET = 24;
               @if (comment.createdAt) {
                 <time [attr.datetime]="comment.createdAt">{{ when(comment.createdAt) }}</time>
               }
-              <button
-                ds-button
-                variant="ghost"
-                size="icon"
-                type="button"
-                aria-label="Kommentar löschen"
-                title="Kommentar löschen"
+              <ds-confirm-button
+                label="Kommentar löschen"
                 [disabled]="current.saving"
-                (click)="remove(comment.guid)"
-              >
-                <ds-icon name="close" />
-              </button>
+                (confirmed)="remove(comment.guid)"
+              />
             </div>
           </li>
         } @empty {
@@ -211,7 +204,7 @@ const CARET_INSET = 24;
       color: var(--color-muted);
       font-size: var(--text-xs);
     }
-    .meta button {
+    .meta ds-confirm-button {
       margin-left: auto;
     }
     .muted {

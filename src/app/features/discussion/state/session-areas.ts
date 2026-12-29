@@ -12,7 +12,7 @@ import { DiscussionService } from './discussion.service';
  * - `browse`: pick a released recording (📂 Aufnahme wählen),
  * - `play`: listen to it (▶️ Aufnahme abspielen),
  * - `comment`: comment its phrases (🗒️ Aufnahme kommentieren),
- * - `analysis`: ask questions about it (🔎 Aufnahme befragen, the "Analyse" tab).
+ * - `analysis`: ask questions about it (🔎 Aufnahme befragen, the "Fragen" tab).
  */
 export type AppArea = 'home' | 'browse' | 'play' | 'comment' | 'analysis';
 
@@ -73,7 +73,7 @@ const AREA_PLACE: Readonly<Record<string, string>> = {
   browse: 'der Aufnahmewahl',
   play: 'der Wiedergabe',
   comment: 'den Kommentaren',
-  analysis: 'der Analyse',
+  analysis: 'den Fragen',
 };
 
 /** Why the session is not where the user wanted it, for `<ls-sync-notice>`. */

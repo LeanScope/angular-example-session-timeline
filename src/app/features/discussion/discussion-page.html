@@ -1,56 +1,44 @@
-<header class="top">
-  @if (view() === 'discussion' && !ui.compact()) {
-    <button
-      ds-button
-      variant="ghost"
-      size="icon"
-      type="button"
+@if (barShown()) {
+  <ls-section-bar>
+    <ls-panel-toggle
+      lsBarStart
       class="sidebar-toggle"
-      aria-controls="guide-sidebar"
-      [attr.aria-expanded]="ui.sidebarOpen()"
-      [attr.aria-label]="ui.sidebarOpen() ? 'Leitfaden ausblenden' : 'Leitfaden einblenden'"
-      [title]="ui.sidebarOpen() ? 'Leitfaden ausblenden' : 'Leitfaden einblenden'"
-      (click)="ui.sidebarOpen.set(!ui.sidebarOpen())"
-    >
-      <ds-icon [name]="ui.sidebarOpen() ? 'panel-left-close' : 'panel-left-open'" />
-    </button>
-  }
+      side="left"
+      controls="guide-sidebar"
+      showLabel="Leitfaden einblenden"
+      hideLabel="Leitfaden ausblenden"
+      [(open)]="ui.sidebarOpen"
+      [available]="!ui.compact() && !panelMode()"
+    />
 
-  <!-- The first level: the discussion, or its analysis. The recording shown is named, and
-       closed, in the shell's breadcrumb. -->
-  @if (inHub()) {
-    <!-- No tabs before a recording is on the page: there is nothing to discuss or analyse. -->
+    <!-- The first level: the discussion, or questions about it. The recording shown is named, and
+         closed, in the shell's breadcrumb. -->
     @if (hubTabs()) {
       <!-- In the hub the tabs are areas of the session: marked where it is (or is on its way to),
            closed while the session offers no way there, and a click sends the session. -->
-      <nav class="tabs" aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
+      <nav lsNavTabs aria-label="Ansicht" [attr.aria-busy]="binding.syncing() && !binding.settling() ? 'true' : null">
         <button type="button" lsArea="home" [lsAreaAlso]="['browse', 'play', 'comment']">
           <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
         </button>
         <button type="button" lsArea="analysis">
-          <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
+          <ds-icon name="spark" /> <span class="tab-label">Fragen</span>
+        </button>
+      </nav>
+    } @else if (localTabs()) {
+      <nav lsNavTabs aria-label="Ansicht">
+        <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
+          <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
+        </button>
+        <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
+          <ds-icon name="spark" /> <span class="tab-label">Fragen</span>
         </button>
       </nav>
     }
-  } @else {
-    <nav class="tabs" aria-label="Ansicht">
-      <button type="button" [attr.aria-current]="view() === 'discussion' ? 'page' : null" (click)="show('discussion')">
-        <ds-icon name="users" /> <span class="tab-label">Diskussion</span>
-      </button>
-      <button type="button" [attr.aria-current]="view() === 'analysis' ? 'page' : null" (click)="show('analysis')">
-        <ds-icon name="chart" /> <span class="tab-label">Analyse</span>
-      </button>
-    </nav>
-  }
 
-  <div class="top-end">
-    <!-- The status light sits in the shell's header; without a shell (embedded) it is here. -->
-    @if (shell.embedded) {
-      <ds-status [state]="status().state" [label]="status().label" [title]="status().title" />
-    }
     <!-- Without a shell (embedded) there is no breadcrumb to close the recording from: here. -->
     @if (shell.embedded && shownRecording()) {
       <button
+        lsBarEnd
         ds-button
         variant="ghost"
         size="icon"
@@ -62,40 +50,42 @@
         <ds-icon name="close" />
       </button>
     }
-
-    @if (view() === 'discussion' && !ui.previewHidden()) {
-      <button
-        ds-button
-        variant="ghost"
-        size="icon"
-        type="button"
-        aria-controls="panelroom-preview"
-        [attr.aria-expanded]="ui.previewOpen()"
-        [attr.aria-label]="ui.previewOpen() ? 'Vorschau ausblenden' : 'Vorschau einblenden'"
-        [title]="ui.previewOpen() ? 'Vorschau ausblenden' : 'Vorschau einblenden'"
-        (click)="ui.previewOpen.set(!ui.previewOpen())"
-      >
-        <ds-icon [name]="ui.previewOpen() ? 'panel-top-close' : 'panel-top-open'" />
-      </button>
+    <!-- Both belong to the discussion: in "Fragen" they only keep their place. -->
+    <ls-panel-toggle
+      lsBarEnd
+      class="preview-toggle"
+      side="top"
+      controls="panelroom-preview"
+      showLabel="Vorschau einblenden"
+      hideLabel="Vorschau ausblenden"
+      [(open)]="ui.previewOpen"
+      [available]="view() === 'discussion' && !ui.previewHidden() && !panelMode()"
+    />
+    <ls-panel-toggle
+      lsBarEnd
+      class="detail-toggle"
+      side="right"
+      controls="persona-sidebar"
+      showLabel="Steckbrief einblenden"
+      hideLabel="Steckbrief ausblenden"
+      [(open)]="ui.detailOpen"
+      [available]="view() === 'discussion' && !ui.compact() && !panelMode()"
+    />
+    <!-- The session's light sits in the shell's header; without a shell (embedded) it is here. -->
+    @if (shell.embedded) {
+      @let light = status();
+      <ls-session-light
+        lsBarEnd
+        [state]="light.state"
+        [label]="light.label"
+        [title]="light.title"
+        [session]="light.session"
+        [appName]="light.appName"
+        [appVersion]="light.appVersion"
+      />
     }
-
-    @if (view() === 'discussion' && !ui.compact()) {
-      <button
-        ds-button
-        variant="ghost"
-        size="icon"
-        type="button"
-        aria-controls="persona-sidebar"
-        [attr.aria-expanded]="ui.detailOpen()"
-        [attr.aria-label]="ui.detailOpen() ? 'Steckbrief ausblenden' : 'Steckbrief einblenden'"
-        [title]="ui.detailOpen() ? 'Steckbrief ausblenden' : 'Steckbrief einblenden'"
-        (click)="ui.detailOpen.set(!ui.detailOpen())"
-      >
-        <ds-icon [name]="ui.detailOpen() ? 'panel-right-close' : 'panel-right-open'" />
-      </button>
-    }
-  </div>
-</header>
+  </ls-section-bar>
+}
 
 @if (missing().length) {
   <p class="banner warn" role="status">
@@ -156,26 +146,13 @@
   />
 }
 
-@if (view() === 'analysis') {
-  <!-- Questions about the recording, answered by the hub session's 🔎 Aufnahme befragen task. -->
-  @if (inHub()) {
-    <app-analysis-panel aria-label="Analyse" (pickRecording)="pickForAnalysis()" />
-  } @else {
-    <section class="hub-panel start-panel" aria-label="Analyse">
-      <ds-icon name="chart" />
-      <p>Die Analyse gibt es in der App: öffne sie über LeanScope oder die App-Liste.</p>
-    </section>
-  }
-}
-
-<!-- Kept while the analysis shows, so the timeline is where it was on the way back. -->
+<!-- Both tabs share the guide's sidebar. In "Fragen" the stage and the profile are only hidden, so
+     the timeline is where it was on the way back. -->
 <div
   class="discussion-view"
-  [class.away]="view() !== 'discussion'"
-  [attr.inert]="view() === 'discussion' ? null : ''"
   [class.compact]="ui.compact()"
   [class.sidebar-closed]="!ui.sidebarOpen()"
-  [class.detail-closed]="!ui.detailOpen()"
+  [class.detail-closed]="!detailShown()"
 >
   <aside
     class="sidebar"
@@ -190,11 +167,29 @@
         [transcript]="transcript()"
         [participants]="discussion.participants()"
         [loading]="guideLoading()"
+        [scrub]="view() === 'discussion'"
       />
     </div>
   </aside>
 
-  <section class="stage" aria-label="Diskussion">
+  @if (view() === 'analysis') {
+    <!-- Questions about the recording, answered by the hub session's 🔎 Aufnahme befragen task. -->
+    @if (inHub()) {
+      <app-analysis-panel aria-label="Fragen" (pickRecording)="pickForAnalysis()" />
+    } @else {
+      <section class="hub-panel start-panel" aria-label="Fragen">
+        <ds-icon name="spark" />
+        <p>Fragen zur Aufzeichnung gibt es in der App: öffne sie über LeanScope oder die App-Liste.</p>
+      </section>
+    }
+  }
+
+  <section
+    class="stage"
+    aria-label="Diskussion"
+    [class.away]="view() !== 'discussion'"
+    [attr.inert]="view() === 'discussion' ? null : ''"
+  >
     <!-- The hub session asks what to do, or for a recording, and nothing is shown yet: its
          question as tiles in the middle of the page, no timeline. -->
     @if (startFailure(); as failure) {
@@ -344,8 +339,8 @@
     class="sidebar detail"
     id="persona-sidebar"
     aria-label="Steckbrief"
-    [attr.aria-hidden]="!ui.detailOpen()"
-    [attr.inert]="ui.detailOpen() ? null : ''"
+    [attr.aria-hidden]="!detailShown()"
+    [attr.inert]="detailShown() ? null : ''"
   >
     <div class="sidebar-inner">
       <app-persona-detail

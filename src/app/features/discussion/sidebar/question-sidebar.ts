@@ -2,15 +2,18 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injector,
+  afterNextRender,
   afterRenderEffect,
   computed,
   effect,
   inject,
   input,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { DsCodePill, DsIcon, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
+import { DsCodePill, DsIcon, DsSearchField, DsSkeleton } from '@leanscope/app-kit-angular/design-system';
 import {
   initialsOf,
   type Guide,
@@ -31,11 +34,12 @@ import { durationLabel } from '../timeline/time-format';
  * the cursor): it sits on that moment's question, which is kept in view.
  * Hovering the chain scrubs the other way round: the dot jumps to the asked question nearest the
  * mouse and the timeline shows where it was asked; a click there moves the cursor to it.
+ * The search hides rows here and nothing else: the timeline and what is open stay as they are.
  */
 @Component({
   selector: 'app-question-sidebar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DsCodePill, DsIcon, DsSkeleton],
+  imports: [DsCodePill, DsIcon, DsSearchField, DsSkeleton],
   template: `
     <div class="head">
       <h2><ds-icon name="book" /> Leitfaden</h2>
@@ -49,7 +53,8 @@ import { durationLabel } from '../timeline/time-format';
       }
     </div>
 
-    @if (guide(); as g) {
+    @if (guide()) {
+      <ds-search-field [(text)]="query" label="Leitfaden durchsuchen" placeholder="Frage suchen, z. B. Preis" />
       <div
         #groups
         class="groups"
@@ -58,7 +63,8 @@ import { durationLabel } from '../timeline/time-format';
         (mouseleave)="chainLeave()"
         (click)="chainClick($event)"
       >
-        @for (block of g.blocks; track block.code) {
+        @for (group of shown(); track group.block.code) {
+          @let block = group.block;
           <section>
             <h3>
               <span class="pearl" [class.done]="blockDone(block)">{{ block.code }}</span>
@@ -68,7 +74,7 @@ import { durationLabel } from '../timeline/time-format';
               {{ block.title }}
             </h3>
             <ul>
-              @for (q of block.questions; track q.key) {
+              @for (q of group.questions; track q.key) {
                 <li
                   [class.open]="ui.openQuestionKey() === q.key"
                   [attr.data-question]="q.key"
@@ -117,6 +123,10 @@ import { durationLabel } from '../timeline/time-format';
               }
             </ul>
           </section>
+        } @empty {
+          @if (query().trim()) {
+            <p class="none">Keine Frage passt zu „{{ query().trim() }}“.</p>
+          }
         }
         <span #cursor class="cursor" hidden></span>
       </div>
@@ -208,7 +218,7 @@ import { durationLabel } from '../timeline/time-format';
       align-items: center;
       margin: 0 0 var(--space-1);
       padding: var(--space-1) 0;
-      background: var(--color-bg);
+      background: var(--page-background);
       color: var(--color-muted);
       font-size: var(--text-xs);
       font-weight: 700;
@@ -258,7 +268,7 @@ import { durationLabel } from '../timeline/time-format';
       box-sizing: border-box;
       border: 2px solid var(--color-border);
       border-radius: var(--radius-pill);
-      background: var(--color-bg);
+      background: var(--page-background);
     }
     /* Asked: a filled grey pearl. Only the cursor's dot takes the accent colour. */
     h3 + ul > li[data-state='asked']::before {
@@ -366,6 +376,11 @@ import { durationLabel } from '../timeline/time-format';
       height: 100%;
       object-fit: cover;
     }
+    .none {
+      margin: 0;
+      color: var(--color-muted);
+      font-size: var(--text-sm);
+    }
     .empty {
       margin: 0;
       padding: var(--space-3);
@@ -383,6 +398,9 @@ export class QuestionSidebar {
   /** The participants, for the portraits in front of their answers. */
   readonly participants = input<readonly Participant[]>([]);
 
+  /** Hovering the chain scrubs the timeline; off where no timeline shows (the "Fragen" tab). */
+  readonly scrub = input(true);
+
   protected readonly ui = inject(DiscussionUiState);
   protected readonly images = inject(BrokenImages);
   protected readonly initials = initialsOf;
@@ -393,6 +411,28 @@ export class QuestionSidebar {
     () => new Map(this.participants().map((p) => [p.guid, p.imageUrl] as const)),
   );
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /** What the user searches the guide for. */
+  protected readonly query = signal('');
+  /**
+   * The blocks and questions the search leaves: a question by its text or code, a whole block by
+   * its title. Everything without a search.
+   */
+  protected readonly shown = computed<{ block: GuideBlock; questions: GuideBlock['questions'] }[]>(() => {
+    const blocks = this.guide()?.blocks ?? [];
+    const query = this.query().trim().toLowerCase();
+    if (!query) return blocks.map((block) => ({ block, questions: block.questions }));
+    const matches = (text: string) => text.toLowerCase().includes(query);
+    return blocks
+      .map((block) => ({
+        block,
+        questions: matches(block.title)
+          ? block.questions
+          : block.questions.filter((q) => matches(q.text) || matches(q.code)),
+      }))
+      .filter((group) => group.questions.length > 0);
+  });
 
   protected readonly questionCount = computed(
     () => this.guide()?.blocks.reduce((n, b) => n + b.questions.length, 0) ?? 0,
@@ -435,7 +475,7 @@ export class QuestionSidebar {
     afterRenderEffect(() => {
       const key = this.cursorQuestion();
       this.ui.openQuestionKey();
-      this.guide();
+      this.shown();
       const groups = this.groups()?.nativeElement;
       const dot = this.cursor()?.nativeElement;
       if (!groups || !dot) return;
@@ -450,15 +490,25 @@ export class QuestionSidebar {
 
     // A question opened here, or a badge clicked on the timeline: bring it into view.
     effect(() => this.scrollToQuestion(this.ui.openQuestionKey()));
-    effect(() => this.scrollToQuestion(this.ui.revealedQuestion()?.key ?? null));
+    effect(() => {
+      const key = this.ui.revealedQuestion()?.key;
+      if (!key) return;
+      // Asked for on the timeline, but hidden by the search: the search gives way.
+      untracked(() => {
+        if (!this.shown().some((group) => group.questions.some((q) => q.key === key))) this.query.set('');
+      });
+      this.scrollToQuestion(key);
+    });
   }
 
   private scrollToQuestion(key: string | null): void {
     if (!key) return;
-    queueMicrotask(() =>
-      this.host.nativeElement
-        .querySelector(`[data-question="${CSS.escape(key)}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector(`[data-question="${CSS.escape(key)}"]`)
+          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      { injector: this.injector },
     );
   }
 
@@ -487,7 +537,7 @@ export class QuestionSidebar {
   /** The time of the asked question nearest the mouse, or null when it is not on the chain. */
   private chainTime(event: MouseEvent): number | null {
     const groups = this.groups()?.nativeElement;
-    if (!groups) return null;
+    if (!groups || !this.scrub()) return null;
     const rows = groups.querySelectorAll<HTMLElement>('li[data-question]');
     // The chain is the strip left of the question rows.
     if (!rows.length || event.clientX >= rows[0].getBoundingClientRect().left) return null;
