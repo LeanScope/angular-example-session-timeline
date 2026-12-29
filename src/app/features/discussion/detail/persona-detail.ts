@@ -77,12 +77,6 @@ const OCEAN_LABELS: { key: keyof Ocean; label: string }[] = [
       @if (h.participant; as p) {
         @if (p.filled) {
           <div class="body">
-            @if (p.profile) {
-              <section>
-                <h3>Profil</h3>
-                <p>{{ p.profile }}</p>
-              </section>
-            }
             @if (p.attributes?.length) {
               <section>
                 <h3>Merkmale</h3>
@@ -92,6 +86,12 @@ const OCEAN_LABELS: { key: keyof Ocean; label: string }[] = [
                     <dd>{{ a.value }}</dd>
                   }
                 </dl>
+              </section>
+            }
+            @if (p.profile) {
+              <section>
+                <h3>Profil</h3>
+                <p>{{ p.profile }}</p>
               </section>
             }
             @if (p.ocean; as ocean) {
