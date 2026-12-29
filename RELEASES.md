@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.28.1 — 2026-12-29
+
+- **`.env.example` lists only what the app needs**: the login's URL and anon key, and optionally the
+  brand and another agent server. Gone are the choreo guid and the repository id (the session names
+  both), and the token and LLM keys of the coding agent (the app never read them).
+- An existing `.env` keeps working. For local development it may still name a choreo and a
+  repository, and `npm run connect:claude` still reads the token and keys from it.
+
 ## 0.28.0 — 2026-12-29
 
 One frame for this app and the data dashboard; it comes from the App Kit.
