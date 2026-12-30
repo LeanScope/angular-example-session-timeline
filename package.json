@@ -1,6 +1,6 @@
 {
   "name": "angular-example-session-timeline",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "scripts": {
     "ng": "ng",
     "start": "leanscope-ng serve --open",

@@ -41,7 +41,7 @@ export function examplesOf(field: AnswerPropertySchema | null | undefined): stri
 
 /** German labels for the tools of the repository's MCP, so the thinking card says what happens. */
 const TOOL_LABELS: Readonly<Record<string, string>> = {
-  query_graphql: 'Aufnahme durchsuchen',
+  query_graphql: 'Diskussion durchsuchen',
   search_schema: 'Datenstruktur prüfen',
   get_platform_context: 'Kontext lesen',
   get_server_instructions: 'Kontext lesen',

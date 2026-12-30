@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.32.0 — 2026-12-30
+
+- **Zooming the timeline keeps the cursor line in place**, with the − and + buttons as well as by
+  pinching or Ctrl + wheel. It used to drift, even out of the window. With − and +, a cursor out of
+  sight comes to the middle.
+- **No jump when the Steckbrief is hidden**: its border stuck out of the window by a pixel and brought up
+  the page's scrollbars.
+- **"Fragen" speaks of the "Diskussion"**, no longer of the "Aufnahme".
+- **The comments of a phrase show the speaker's portrait** beside the name.
+- With the app kit 1.0.0-rc.14: the account is the right-most item of the top bar, smaller and on white;
+  the session light's QR code shows again; a sideways swipe no longer leaves the app.
+
 ## 0.31.0 — 2026-12-29
 
 - **A comment shows who wrote it**: the author's picture (their Gravatar, or else the initials) stands

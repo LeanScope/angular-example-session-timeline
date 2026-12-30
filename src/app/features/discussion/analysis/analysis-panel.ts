@@ -26,7 +26,7 @@ import { QUESTION_SLOT } from '../state/session-areas';
 
 /** Said under the welcome when the session says nothing of its own. */
 const INTRO =
-  'Frag nach Themen, Stimmungen oder einzelnen Personen. Die Antworten stützen sich auf Zitate aus der Aufnahme.';
+  'Frag nach Themen, Stimmungen oder einzelnen Personen. Die Antworten stützen sich auf Zitate aus der Diskussion.';
 
 /**
  * The "Fragen" tab: ask questions about the recording picked and read the session's
@@ -57,14 +57,14 @@ const INTRO =
            that is in the task is asked, whatever the page knows of its recording. -->
       <div class="empty">
         <ds-icon name="spark" />
-        <p>Wähle zuerst eine Aufnahme, dann kannst du ihr Fragen stellen.</p>
-        <button ds-button variant="secondary" type="button" (click)="pickRecording.emit()">Aufnahme wählen</button>
+        <p>Wähle zuerst eine Diskussion, dann kannst du ihr Fragen stellen.</p>
+        <button ds-button variant="secondary" type="button" (click)="pickRecording.emit()">Diskussion wählen</button>
       </div>
     } @else {
       <div class="stream" aria-live="polite">
         @if (welcome()) {
           <div class="welcome">
-            <h1>Was möchtest du über die Aufnahme herausfinden?</h1>
+            <h1>Was möchtest du über die Diskussion herausfinden?</h1>
             <p>{{ intro() }}</p>
             @if (analysis.examples().length) {
               <ls-chat-examples [examples]="analysis.examples()" [enabled]="analysis.canAsk()" (pick)="useExample($event)" />
@@ -82,7 +82,7 @@ const INTRO =
           <ls-chat-thinking-card
             #turn
             [question]="turn.question"
-            [activity]="analysis.activity() ?? 'Die Aufnahme wird gelesen'"
+            [activity]="analysis.activity() ?? 'Die Diskussion wird gelesen'"
             animate.enter="card-enter"
           />
         }
@@ -126,8 +126,8 @@ const INTRO =
           [(text)]="draft"
           [enabled]="analysis.canAsk()"
           [max]="analysis.maxLength()"
-          label="Deine Frage zur Aufnahme"
-          placeholder="Was möchtest du über die Aufnahme wissen?"
+          label="Deine Frage zur Diskussion"
+          placeholder="Was möchtest du über die Diskussion wissen?"
           busyPlaceholder="Einen Moment …"
           sendLabel="Frage senden"
           (ask)="send($event)"

@@ -32,6 +32,7 @@ import type { DropZone } from '../model/drop-zones';
 import { DETAIL_LEVELS, DiscussionUiState, type DetailLevel } from '../state/discussion-ui.state';
 import { clipSpans } from './clip-span';
 import { clockLabel } from './time-format';
+import { wheelScale, zoomAround } from './zoom-around';
 
 /** Track ids that are not participants. */
 const GUIDE = 'guide';
@@ -89,6 +90,11 @@ const HINT_DELAY_MS = 800;
  * timeline (e.g. for Play) without dragging the cursor along.
  */
 const FREEZE_MS = 1000;
+/** The shortest and the longest stretch the window shows. */
+const ZOOM_MIN_MS = 15_000;
+const ZOOM_MAX_MS = 6 * 3600_000;
+/** What a click on − or + multiplies or divides the window by. */
+const ZOOM_STEP = 1.5;
 
 /** The visible window (seconds) and where the tracks area sits in the canvas (px). */
 interface Frame {
@@ -428,9 +434,39 @@ export class MultitrackTimeline {
     });
   }
 
+  /** The − and + buttons: around the cursor, which stays where it is on the screen. */
   protected zoom(direction: 1 | -1): void {
-    if (direction > 0) this.timeline?.zoomIn(0.5);
-    else this.timeline?.zoomOut(0.5);
+    this.zoomTo(this.ui.cursorTime(), direction > 0 ? 1 / ZOOM_STEP : ZOOM_STEP, true);
+  }
+
+  /**
+   * Pinching on a trackpad, or the wheel with Ctrl: around the cursor line. vis-timeline zooms
+   * around the mouse, and the line drifts away whenever it is elsewhere (held after a click, snapped
+   * to a marker, the mouse below the rows). With the line out of sight, the mouse it is.
+   */
+  private zoomByWheel(event: WheelEvent): void {
+    const rect = this.centerPanel()?.getBoundingClientRect();
+    if (!this.timeline || !rect || !event.ctrlKey || !event.deltaY) return;
+    if (event.clientX < rect.left || event.clientX > rect.right) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { start, end } = this.timeline.getWindow();
+    const line = ms(this.ui.previewTime()).valueOf();
+    const seen = line >= start.valueOf() && line <= end.valueOf();
+    const share = (event.clientX - rect.left) / rect.width;
+    const mouse = start.valueOf() + share * (end.valueOf() - start.valueOf());
+    this.zoomTo((seen ? line : mouse) / 1000, wheelScale(event), false);
+  }
+
+  private zoomTo(time: number, scale: number, animation: boolean): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    const next = zoomAround({ start: start.valueOf(), end: end.valueOf() }, ms(time).valueOf(), scale, {
+      min: ZOOM_MIN_MS,
+      max: ZOOM_MAX_MS,
+    });
+    timeline.setWindow(new Date(next.start), new Date(next.end), { animation });
   }
 
   /** "Zum Anfang": the page moves the cursor (also while playing); 0:00 scrolls into view. */
@@ -615,8 +651,8 @@ export class MultitrackTimeline {
       rtl: false,
       min: ms(-30),
       max: ms(this.length() * 3),
-      zoomMin: 15_000,
-      zoomMax: 6 * 3600_000,
+      zoomMin: ZOOM_MIN_MS,
+      zoomMax: ZOOM_MAX_MS,
       orientation: { axis: 'top', item: 'top' },
       stack: false,
       align: 'left',
@@ -712,6 +748,8 @@ export class MultitrackTimeline {
     const canvas = this.canvas().nativeElement;
     // Capture: the cast buttons answer before vis-timeline sees the click.
     canvas.addEventListener('click', (event) => this.castAction(event), true);
+    // Capture: before vis-timeline zooms around the mouse.
+    canvas.addEventListener('wheel', (event) => this.zoomByWheel(event), { capture: true, passive: false });
     canvas.addEventListener('mouseleave', () => {
       this.stopEdgeScroll();
       // The cursor stays where the line was (Play starts there); "Zum Anfang" takes it back to 0:00.
