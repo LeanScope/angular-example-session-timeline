@@ -22,6 +22,7 @@ import {
   type TimelineOptions,
 } from 'vis-timeline/peer';
 import { DsButton, DsIcon, iconSvg, inkOn } from '@leanscope/app-kit-angular/design-system';
+import { UserAvatar } from '@leanscope/app-kit-angular/ui';
 import type { PlacedBlock } from '../model/arrangement';
 import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
@@ -32,6 +33,7 @@ import type { DropZone } from '../model/drop-zones';
 import { DETAIL_LEVELS, DiscussionUiState, type DetailLevel } from '../state/discussion-ui.state';
 import { clipSpans } from './clip-span';
 import { clockLabel } from './time-format';
+import { wheelScale, zoomAround } from './zoom-around';
 
 /** Track ids that are not participants. */
 const GUIDE = 'guide';
@@ -89,6 +91,11 @@ const HINT_DELAY_MS = 800;
  * timeline (e.g. for Play) without dragging the cursor along.
  */
 const FREEZE_MS = 1000;
+/** The shortest and the longest stretch the window shows. */
+const ZOOM_MIN_MS = 15_000;
+const ZOOM_MAX_MS = 6 * 3600_000;
+/** What a click on − or + multiplies or divides the window by. */
+const ZOOM_STEP = 1.5;
 
 /** The visible window (seconds) and where the tracks area sits in the canvas (px). */
 interface Frame {
@@ -110,7 +117,7 @@ interface Frame {
   selector: 'app-multitrack-timeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [DsButton, DsIcon],
+  imports: [DsButton, DsIcon, UserAvatar],
   templateUrl: './multitrack-timeline.html',
   // Styles: _multitrack-timeline.scss, loaded globally from src/styles.scss (vis-timeline renders
   // its own DOM, and the theme is larger than a component style budget).
@@ -265,7 +272,7 @@ export class MultitrackTimeline {
       x,
       top: row.top + row.height,
       heading: `${clip.speakerName} · ${clockLabel(clip.start)}`,
-      lines: commentPreviews(list),
+      comments: list.map((c) => ({ guid: c.guid, author: c.userEmail, text: commentPreview(c) })),
     };
   });
   protected readonly nextCommentLabel = computed(() => {
@@ -428,9 +435,39 @@ export class MultitrackTimeline {
     });
   }
 
+  /** The − and + buttons: around the cursor, which stays where it is on the screen. */
   protected zoom(direction: 1 | -1): void {
-    if (direction > 0) this.timeline?.zoomIn(0.5);
-    else this.timeline?.zoomOut(0.5);
+    this.zoomTo(this.ui.cursorTime(), direction > 0 ? 1 / ZOOM_STEP : ZOOM_STEP, true);
+  }
+
+  /**
+   * Pinching on a trackpad, or the wheel with Ctrl: around the cursor line. vis-timeline zooms
+   * around the mouse, and the line drifts away whenever it is elsewhere (held after a click, snapped
+   * to a marker, the mouse below the rows). With the line out of sight, the mouse it is.
+   */
+  private zoomByWheel(event: WheelEvent): void {
+    const rect = this.centerPanel()?.getBoundingClientRect();
+    if (!this.timeline || !rect || !event.ctrlKey || !event.deltaY) return;
+    if (event.clientX < rect.left || event.clientX > rect.right) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const { start, end } = this.timeline.getWindow();
+    const line = ms(this.ui.previewTime()).valueOf();
+    const seen = line >= start.valueOf() && line <= end.valueOf();
+    const share = (event.clientX - rect.left) / rect.width;
+    const mouse = start.valueOf() + share * (end.valueOf() - start.valueOf());
+    this.zoomTo((seen ? line : mouse) / 1000, wheelScale(event), false);
+  }
+
+  private zoomTo(time: number, scale: number, animation: boolean): void {
+    const timeline = this.timeline;
+    if (!timeline) return;
+    const { start, end } = timeline.getWindow();
+    const next = zoomAround({ start: start.valueOf(), end: end.valueOf() }, ms(time).valueOf(), scale, {
+      min: ZOOM_MIN_MS,
+      max: ZOOM_MAX_MS,
+    });
+    timeline.setWindow(new Date(next.start), new Date(next.end), { animation });
   }
 
   /** "Zum Anfang": the page moves the cursor (also while playing); 0:00 scrolls into view. */
@@ -615,8 +652,8 @@ export class MultitrackTimeline {
       rtl: false,
       min: ms(-30),
       max: ms(this.length() * 3),
-      zoomMin: 15_000,
-      zoomMax: 6 * 3600_000,
+      zoomMin: ZOOM_MIN_MS,
+      zoomMax: ZOOM_MAX_MS,
       orientation: { axis: 'top', item: 'top' },
       stack: false,
       align: 'left',
@@ -712,6 +749,8 @@ export class MultitrackTimeline {
     const canvas = this.canvas().nativeElement;
     // Capture: the cast buttons answer before vis-timeline sees the click.
     canvas.addEventListener('click', (event) => this.castAction(event), true);
+    // Capture: before vis-timeline zooms around the mouse.
+    canvas.addEventListener('wheel', (event) => this.zoomByWheel(event), { capture: true, passive: false });
     canvas.addEventListener('mouseleave', () => {
       this.stopEdgeScroll();
       // The cursor stays where the line was (Play starts there); "Zum Anfang" takes it back to 0:00.
@@ -1272,16 +1311,14 @@ function commentPill(guid: string, count: number): HTMLElement {
 
 /** A pill's tooltip: whose phrase, when, and what its comments say (escaped: vis sets it as HTML). */
 function commentTooltip(clip: Clip, comments: readonly StepComment[]): string {
-  const lines = commentPreviews(comments).map((line) => `• ${escapeHtml(line)}`);
+  const lines = comments.map((c) => `• ${escapeHtml(commentPreview(c))}`);
   return `<strong>${escapeHtml(clip.speakerName)} · ${clockLabel(clip.start)}</strong><br>${lines.join('<br>')}`;
 }
 
-/** The comments' texts, each cut to a preview. */
-function commentPreviews(comments: readonly StepComment[]): string[] {
-  return comments.map((c) => {
-    const value = c.text.trim();
-    return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
-  });
+/** A comment's text, cut to a preview. */
+function commentPreview(comment: StepComment): string {
+  const value = comment.text.trim();
+  return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
 }
 
 function escapeHtml(value: string): string {

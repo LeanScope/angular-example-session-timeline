@@ -844,6 +844,25 @@ app-multitrack-timeline {
     white-space: normal;
   }
 
+  // Its author's picture (without an author an icon), then what the comment says.
+  .peek-comment {
+    --avatar-size: 1.25rem;
+    display: grid;
+    grid-template-columns: var(--avatar-size) minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: start;
+    margin-top: var(--space-1);
+
+    > span {
+      padding-block: calc((var(--avatar-size) - 1lh) / 2);
+    }
+
+    ds-icon {
+      place-self: center;
+      color: var(--color-muted);
+    }
+  }
+
   // vis-timeline's tooltip, wrapped so that long turns fit inside the timeline.
   .vis-tooltip,
   .marker-hint,

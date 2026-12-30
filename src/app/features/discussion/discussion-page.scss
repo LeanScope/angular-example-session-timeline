@@ -38,6 +38,9 @@
   flex: 1;
   grid-template-columns: var(--left-track) minmax(0, 1fr) var(--right-track);
   min-height: 0;
+  // A folded sidebar keeps its 1px border, which would stick out of the window and bring up the
+  // page's scrollbars.
+  overflow: clip;
   transition: grid-template-columns var(--motion-base) var(--ease-standard);
 
   &.sidebar-closed {

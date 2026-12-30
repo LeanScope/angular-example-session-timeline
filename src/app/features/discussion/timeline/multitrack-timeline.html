@@ -157,13 +157,20 @@
       }
     </div>
   }
-  <!-- After "Zum nächsten Kommentar": that phrase's comments, like the pill's tooltip. -->
+  <!-- After "Zum nächsten Kommentar": that phrase's comments, each with its author's picture. -->
   @if (commentPeek(); as p) {
     <div class="comment-ghost empty" [style.left.px]="p.x" [style.top.px]="p.top">
       <span class="comment-hint comment-peek" role="status">
         <strong>{{ p.heading }}</strong>
-        @for (line of p.lines; track $index) {
-          <br />• {{ line }}
+        @for (comment of p.comments; track comment.guid) {
+          <span class="peek-comment">
+            @if (comment.author; as email) {
+              <ls-user-avatar [email]="email" />
+            } @else {
+              <ds-icon name="message" />
+            }
+            <span>{{ comment.text }}</span>
+          </span>
         }
       </span>
     </div>

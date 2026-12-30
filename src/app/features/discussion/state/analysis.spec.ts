@@ -33,7 +33,7 @@ describe('examplesOf', () => {
 
 describe('activityLabel', () => {
   it('names a known tool in German, keeps a real title, and never shows a raw tool name', () => {
-    expect(activityLabel('query_graphql', 'query_graphql')).toBe('Aufnahme durchsuchen');
+    expect(activityLabel('query_graphql', 'query_graphql')).toBe('Diskussion durchsuchen');
     expect(activityLabel('fetch_quotes', ' Zitate holen ')).toBe('Zitate holen');
     expect(activityLabel('fetch_quotes', 'fetch_quotes')).toBeNull();
     expect(activityLabel()).toBeNull();

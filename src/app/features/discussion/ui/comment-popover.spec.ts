@@ -33,6 +33,21 @@ describe('CommentPopover', () => {
     expect(anonymous.querySelector('a')).toBeNull();
   });
 
+  it('shows the speaker’s portrait beside the name, and the initials when it does not load', async () => {
+    const { fixture, el } = await render([]);
+    fixture.componentRef.setInput('speaker', 'Karl · 14:19');
+    fixture.componentRef.setInput('initials', 'KA');
+    fixture.componentRef.setInput('image', 'https://example.com/karl.jpg');
+    await fixture.whenStable();
+    const speaker = el.querySelector('.speaker')!;
+    expect(speaker.querySelector('img')!.getAttribute('src')).toBe('https://example.com/karl.jpg');
+    expect(speaker.textContent?.trim()).toBe('Karl · 14:19');
+    speaker.querySelector('img')!.dispatchEvent(new Event('error'));
+    await fixture.whenStable();
+    expect(speaker.querySelector('img')).toBeNull();
+    expect(speaker.querySelector('.portrait')!.textContent).toBe('KA');
+  });
+
   it('an address cannot add anything to the e-mail', async () => {
     const { el } = await render([
       { guid: 'c1', stepGuid: 'step-1', text: 'x', userEmail: 'a?bcc=b@example.com' },

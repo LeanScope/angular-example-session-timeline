@@ -16,6 +16,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { DsButton, DsConfirmButton, DsIcon } from '@leanscope/app-kit-angular/design-system';
 import { STEP_COMMENT_TEXT_MAX } from '@leanscope/app-kit-angular';
 import { UserAvatar } from '@leanscope/app-kit-angular/ui';
+import { BrokenImages } from '../shared/broken-images';
 import { CommentService } from '../state/comment.service';
 
 /** Room the popover keeps from the viewport's edges (px). */
@@ -57,7 +58,14 @@ const CARET_INSET = 24;
     <div class="body" [style.max-height.px]="position().maxHeight">
     <header>
       <div class="phrase">
-        <strong>{{ speaker() }}</strong>
+        <div class="speaker">
+          @if (images.usable(image()); as src) {
+            <img class="portrait" [src]="src" alt="" (error)="images.markBroken(src)" />
+          } @else if (initials()) {
+            <span class="portrait" aria-hidden="true">{{ initials() }}</span>
+          }
+          <strong>{{ speaker() }}</strong>
+        </div>
         <span>{{ phrase() }}</span>
       </div>
       <button ds-button variant="ghost" size="icon" type="button" aria-label="Schließen" (click)="closed.emit()">
@@ -179,7 +187,33 @@ const CARET_INSET = 24;
       gap: 0.125rem;
       min-width: 0;
     }
-    .phrase span {
+    .speaker {
+      display: flex;
+      gap: var(--space-2);
+      align-items: center;
+    }
+    .speaker strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    /* Taller than the line it stands in; the negative margin keeps the line's height. */
+    .portrait {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      width: 1.75rem;
+      height: 1.75rem;
+      margin-block: -0.25rem;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-pill);
+      background: var(--color-surface);
+      font-size: 0.625rem;
+      font-weight: 700;
+      object-fit: cover;
+    }
+    .phrase > span {
       display: -webkit-box;
       overflow: hidden;
       color: var(--color-muted);
@@ -261,12 +295,16 @@ export class CommentPopover {
   /** The commented phrase (the step's guid). */
   readonly stepGuid = input.required<string>();
   readonly speaker = input('');
+  /** The speaker's portrait, or else (none, or it does not load) their initials. */
+  readonly image = input<string | null>(null);
+  readonly initials = input('');
   readonly phrase = input('');
   /** The pill (or the line in the comments row) it opens under (viewport px). */
   readonly anchor = input.required<{ top: number; bottom: number; left: number }>();
   readonly closed = output<void>();
 
   protected readonly max = STEP_COMMENT_TEXT_MAX;
+  protected readonly images = inject(BrokenImages);
   protected readonly comments = inject(CommentService);
   protected readonly thread = computed(() => this.comments.thread(this.stepGuid()));
   protected readonly text = new FormControl('', {

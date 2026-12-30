@@ -393,6 +393,8 @@ export class DiscussionPage implements OnInit {
   protected readonly commentAt = signal<{
     guid: string;
     speaker: string;
+    image: string | null;
+    initials: string;
     phrase: string;
     anchor: { top: number; bottom: number; left: number };
   } | null>(null);
@@ -774,8 +776,11 @@ export class DiscussionPage implements OnInit {
   protected openComments(event: { guid: string; anchor: { top: number; bottom: number; left: number } }): void {
     const clip = this.transcript().clips.find((c) => c.guid === event.guid);
     if (!clip) return;
+    const speaker = clip.moderator ? null : this.discussion.participants().find((p) => p.guid === clip.speakerGuid);
     this.commentAt.set({
       guid: clip.guid,
+      image: (clip.moderator ? this.discussion.moderatorImage() : speaker?.imageUrl) ?? null,
+      initials: clip.moderator ? 'MO' : (speaker?.initials ?? ''),
       speaker: `${clip.speakerName} · ${clockLabel(clip.start)}`,
       phrase: clip.text,
       anchor: event.anchor,
