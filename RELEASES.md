@@ -10,7 +10,7 @@
 - **"Fragen" speaks of the "Diskussion"**, no longer of the "Aufnahme".
 - **The comments of a phrase show the speaker's portrait** beside the name.
 - **"Zum nächsten Kommentar" shows each comment with its author's picture** instead of a bullet point.
-- With the app kit 1.0.0-rc.14: the account is the right-most item of the top bar, smaller and on white;
+- With `@leanscope/app-kit-angular` and `@leanscope/app-kit-utils` 1.0.0-rc.14: the account is the right-most item of the top bar, smaller and on white;
   the session light's QR code shows again; a sideways swipe no longer leaves the app.
 
 ## 0.31.0 — 2026-12-29
