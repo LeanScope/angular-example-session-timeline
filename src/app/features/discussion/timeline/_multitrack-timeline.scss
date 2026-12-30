@@ -1340,11 +1340,6 @@ app-multitrack-timeline {
       pointer-events: auto;
     }
 
-    .clip-title,
-    .clip-text {
-      position: relative;
-    }
-
     &.in-question {
       filter: saturate(1.4);
     }
@@ -1362,6 +1357,8 @@ app-multitrack-timeline {
         var(--clip-ink) var(--solid, 100%),
         color-mix(in srgb, var(--color-muted) 60%, transparent) var(--solid, 100%)
       );
+      // The text must stay unpositioned: Safari leaves positioned descendants out of the clip, so
+      // they would be transparent and nothing more.
       background-clip: text;
       -webkit-background-clip: text;
       color: transparent;
