@@ -22,6 +22,7 @@ import {
   type TimelineOptions,
 } from 'vis-timeline/peer';
 import { DsButton, DsIcon, iconSvg, inkOn } from '@leanscope/app-kit-angular/design-system';
+import { UserAvatar } from '@leanscope/app-kit-angular/ui';
 import type { PlacedBlock } from '../model/arrangement';
 import type { CastRole } from '../model/slots';
 import type { RosterEntry } from '../state/discussion.service';
@@ -116,7 +117,7 @@ interface Frame {
   selector: 'app-multitrack-timeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [DsButton, DsIcon],
+  imports: [DsButton, DsIcon, UserAvatar],
   templateUrl: './multitrack-timeline.html',
   // Styles: _multitrack-timeline.scss, loaded globally from src/styles.scss (vis-timeline renders
   // its own DOM, and the theme is larger than a component style budget).
@@ -271,7 +272,7 @@ export class MultitrackTimeline {
       x,
       top: row.top + row.height,
       heading: `${clip.speakerName} · ${clockLabel(clip.start)}`,
-      lines: commentPreviews(list),
+      comments: list.map((c) => ({ guid: c.guid, author: c.userEmail, text: commentPreview(c) })),
     };
   });
   protected readonly nextCommentLabel = computed(() => {
@@ -1310,16 +1311,14 @@ function commentPill(guid: string, count: number): HTMLElement {
 
 /** A pill's tooltip: whose phrase, when, and what its comments say (escaped: vis sets it as HTML). */
 function commentTooltip(clip: Clip, comments: readonly StepComment[]): string {
-  const lines = commentPreviews(comments).map((line) => `• ${escapeHtml(line)}`);
+  const lines = comments.map((c) => `• ${escapeHtml(commentPreview(c))}`);
   return `<strong>${escapeHtml(clip.speakerName)} · ${clockLabel(clip.start)}</strong><br>${lines.join('<br>')}`;
 }
 
-/** The comments' texts, each cut to a preview. */
-function commentPreviews(comments: readonly StepComment[]): string[] {
-  return comments.map((c) => {
-    const value = c.text.trim();
-    return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
-  });
+/** A comment's text, cut to a preview. */
+function commentPreview(comment: StepComment): string {
+  const value = comment.text.trim();
+  return value.length > COMMENT_PREVIEW_CHARS ? `${value.slice(0, COMMENT_PREVIEW_CHARS).trimEnd()} …` : value;
 }
 
 function escapeHtml(value: string): string {
